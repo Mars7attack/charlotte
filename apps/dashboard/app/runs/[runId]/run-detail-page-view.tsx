@@ -1,0 +1,273 @@
+import Link from "next/link";
+import {
+  CapabilityGrant,
+  ContextPack,
+  Event,
+  Goal,
+  KnowledgeAtom,
+  ModelCall,
+  Run,
+  SandboxCommand,
+  SandboxSession,
+  SecondBrainUpdate,
+} from "@prisma/client";
+
+import { JsonPanel } from "@/components/json-panel";
+import { MetricCard } from "@/components/metric-card";
+import { StatusPill } from "@/components/status-pill";
+import { formatDateTime, formatInteger } from "@/lib/format";
+
+type SandboxWithCommands = SandboxSession & {
+  commands: SandboxCommand[];
+};
+
+type RunDetail = Run & {
+  goals: Goal[];
+  events: Event[];
+  contextPacks: ContextPack[];
+  modelCalls: ModelCall[];
+  sandboxSessions: SandboxWithCommands[];
+  capabilityGrants: CapabilityGrant[];
+  knowledgeAtoms: KnowledgeAtom[];
+  secondBrainUpdates: SecondBrainUpdate[];
+};
+
+type RunDetailPageViewProps = {
+  run: RunDetail;
+};
+
+export function RunDetailPageView({ run }: RunDetailPageViewProps) {
+  const globalGoal = run.goals[0];
+  const totalInputTokens = run.modelCalls.reduce(
+    (total, call) => total + (call.inputTokens ?? 0),
+    0,
+  );
+  const totalOutputTokens = run.modelCalls.reduce(
+    (total, call) => total + (call.outputTokens ?? 0),
+    0,
+  );
+  const latestSandbox = run.sandboxSessions.at(-1);
+  const latestUpdate = run.secondBrainUpdates.at(-1);
+
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-8 px-6 py-10 lg:px-10">
+      <section className="rounded-[36px] border border-white/10 bg-[linear-gradient(160deg,_rgba(16,24,39,0.98),_rgba(11,16,28,0.98)),radial-gradient(circle_at_top_right,_rgba(56,189,248,0.24),_transparent_34%)] p-8 shadow-[0_36px_120px_-48px_rgba(2,8,20,0.95)]">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-4">
+            <Link href="/runs" className="text-sm font-medium text-sky-200 hover:text-sky-100">
+              ← Retour aux runs
+            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <StatusPill label={run.status} />
+              <StatusPill label={globalGoal?.status ?? "not_started"} />
+            </div>
+            <h1 className="text-4xl font-semibold tracking-tight text-white">{run.title}</h1>
+            <p className="max-w-3xl text-base leading-8 text-slate-300">{run.initialPrompt}</p>
+            <dl className="grid gap-3 text-sm text-slate-300 sm:grid-cols-2">
+              <div>
+                <dt className="font-semibold text-white">Global goal</dt>
+                <dd>{run.globalGoal}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-white">Stop reason</dt>
+                <dd>{run.stopReason ?? "n/a"}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-white">Started</dt>
+                <dd>{formatDateTime(run.startedAt)}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-white">Ended</dt>
+                <dd>{formatDateTime(run.endedAt)}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="grid min-w-full gap-4 sm:grid-cols-2 lg:min-w-[360px] lg:grid-cols-1">
+            <MetricCard label="Model calls" value={formatInteger(run.modelCalls.length)} />
+            <MetricCard label="Context packs" value={formatInteger(run.contextPacks.length)} />
+            <MetricCard
+              label="Tokens"
+              value={formatInteger(totalInputTokens + totalOutputTokens)}
+              hint={`${formatInteger(totalInputTokens)} in / ${formatInteger(totalOutputTokens)} out`}
+            />
+            <MetricCard
+              label="Memory smoke"
+              value={latestUpdate?.status ?? "n/a"}
+              hint={`${formatInteger(run.knowledgeAtoms.length)} atom(s)`}
+            />
+          </div>
+        </div>
+
+        {run.finalSummary ? (
+          <div className="mt-8 rounded-[28px] border border-white/10 bg-white/5 p-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.28em] text-orange-200">
+              Final summary
+            </p>
+            <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-200">
+              {run.finalSummary}
+            </p>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+        <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+          <div className="mb-5">
+            <h2 className="text-xl font-semibold text-white">Timeline</h2>
+            <p className="mt-1 text-sm text-slate-300">
+              Event log append-only trie chronologiquement.
+            </p>
+          </div>
+          <div className="space-y-4">
+            {run.events.map((event) => (
+              <div
+                key={event.id}
+                className="rounded-2xl border border-white/10 bg-white/5 p-4"
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <StatusPill label={event.eventType} />
+                  <span className="text-sm text-slate-300">{event.sourceType}</span>
+                  <span className="text-sm text-slate-400">{formatDateTime(event.createdAt)}</span>
+                </div>
+                <p className="mt-3 text-sm text-slate-100">{event.summary}</p>
+                <div className="mt-4">
+                  <JsonPanel title="Payload JSON" value={event.payload} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <div className="space-y-6">
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <h2 className="text-xl font-semibold text-white">Context Packs</h2>
+            <div className="mt-5 space-y-4">
+              {run.contextPacks.map((pack) => (
+                <div key={pack.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <StatusPill label={pack.contextType} />
+                    <span className="text-sm text-slate-300">
+                      {formatInteger(pack.tokenEstimate)} tokens est.
+                    </span>
+                  </div>
+                  <p className="mt-3 text-sm text-slate-200">{pack.content}</p>
+                  <div className="mt-4">
+                    <JsonPanel title="Input sources" value={pack.inputSources} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <h2 className="text-xl font-semibold text-white">Model Calls</h2>
+            <div className="mt-5 space-y-4">
+              {run.modelCalls.map((call) => (
+                <div key={call.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <StatusPill label={call.status} />
+                    <span className="text-sm text-white">{call.provider}</span>
+                    <span className="text-sm text-slate-300">{call.model}</span>
+                  </div>
+                  <dl className="mt-4 grid gap-2 text-sm text-slate-300">
+                    <div>Latency: {call.latencyMs ?? "n/a"} ms</div>
+                    <div>
+                      Tokens: {call.inputTokens ?? "n/a"} in / {call.outputTokens ?? "n/a"} out
+                    </div>
+                    <div>Error visible: {call.status === "FAILED" ? "yes" : "no"}</div>
+                  </dl>
+                  {call.responseText ? (
+                    <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-100">
+                      {call.responseText}
+                    </p>
+                  ) : null}
+                  <div className="mt-4">
+                    <JsonPanel title="Params" value={call.params} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <h2 className="text-xl font-semibold text-white">Sandbox Smoke</h2>
+            {latestSandbox ? (
+              <div className="mt-5 space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <StatusPill label={latestSandbox.status} />
+                  <span className="text-sm text-slate-300">{latestSandbox.provider}</span>
+                </div>
+                {run.capabilityGrants.map((grant) => (
+                  <div
+                    key={grant.id}
+                    className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-slate-200"
+                  >
+                    Capability grant: {JSON.stringify(grant.grantedCapabilities)}
+                  </div>
+                ))}
+                {latestSandbox.commands.map((command) => (
+                  <div
+                    key={command.id}
+                    className="rounded-2xl border border-white/10 bg-white/5 p-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-3">
+                      <StatusPill label={command.status} />
+                      <span className="text-sm text-slate-300">{command.command}</span>
+                    </div>
+                    <p className="mt-3 text-sm text-slate-200">
+                      Exit code: {command.exitCode ?? "n/a"} · Duration:{" "}
+                      {command.durationMs ?? "n/a"} ms
+                    </p>
+                    <div className="mt-4 grid gap-4">
+                      <JsonPanel title="stdout preview" value={command.stdoutPreview ?? ""} />
+                      <JsonPanel title="stderr preview" value={command.stderrPreview ?? ""} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-slate-300">Aucune sandbox session encore tracee.</p>
+            )}
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <h2 className="text-xl font-semibold text-white">Memory Smoke</h2>
+            <div className="mt-5 space-y-4">
+              {run.knowledgeAtoms.map((atom) => (
+                <div key={atom.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <StatusPill label={atom.atomType} />
+                    <StatusPill label={atom.status} />
+                  </div>
+                  <p className="mt-3 font-medium text-white">{atom.title}</p>
+                  <p className="mt-2 text-sm text-slate-200">{atom.summary}</p>
+                  <div className="mt-4">
+                    <JsonPanel title="Knowledge payload" value={atom.payload} />
+                  </div>
+                </div>
+              ))}
+              {run.secondBrainUpdates.map((update) => (
+                <div
+                  key={update.id}
+                  className="rounded-2xl border border-white/10 bg-white/5 p-4"
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    <StatusPill label={update.status} />
+                    <span className="text-sm text-slate-300">
+                      {formatDateTime(update.createdAt)}
+                    </span>
+                  </div>
+                  <div className="mt-4 grid gap-4">
+                    <JsonPanel title="Created notes" value={update.createdNotes} />
+                    <JsonPanel title="Warnings" value={update.warnings} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "name": "charlotte",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/dashboard"
+  ],
+  "scripts": {
+    "dev:dashboard": "npm run dev --workspace dashboard",
+    "dev:orchestrator": "PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator uvicorn charlotte.main:app --reload",
+    "dev:worker": "PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator dramatiq charlotte.workers.jobs",
+    "db:migrate": "PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator python scripts/apply_phase01_migration.py",
+    "db:studio": "npm run prisma:studio --workspace dashboard",
+    "schema:check": "PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator python scripts/check_phase01_schema_alignment.py",
+    "test": "npm run test --workspace dashboard && PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator pytest apps/orchestrator/tests"
+  }
+}

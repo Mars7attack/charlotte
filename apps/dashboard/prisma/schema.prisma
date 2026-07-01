@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RunStatus {
+  CREATED   @map("created")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
+enum AgentSessionStatus {
+  PENDING   @map("pending")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
+enum GoalStatus {
+  NOT_STARTED @map("not_started")
+  IN_PROGRESS @map("in_progress")
+  BLOCKED     @map("blocked")
+  VALIDATED   @map("validated")
+}
+
+enum GoalPriority {
+  LOW      @map("low")
+  MEDIUM   @map("medium")
+  HIGH     @map("high")
+  CRITICAL @map("critical")
+}
+
+enum EventType {
+  RUN_CREATED                  @map("run_created")
+  GOAL_CREATED                 @map("goal_created")
+  RUN_STARTED                  @map("run_started")
+  GOAL_STATUS_CHANGED          @map("goal_status_changed")
+  CONTEXT_PACK_CREATED         @map("context_pack_created")
+  MODEL_ROUTED                 @map("model_routed")
+  AGENT_STARTED                @map("agent_started")
+  MODEL_CALL_STARTED           @map("model_call_started")
+  MODEL_CALL_COMPLETED         @map("model_call_completed")
+  MODEL_CALL_FAILED            @map("model_call_failed")
+  AGENT_COMPLETED              @map("agent_completed")
+  SANDBOX_SESSION_STARTED      @map("sandbox_session_started")
+  CAPABILITY_GRANT_CREATED     @map("capability_grant_created")
+  SANDBOX_COMMAND_EXECUTED     @map("sandbox_command_executed")
+  KNOWLEDGE_ATOM_CREATED       @map("knowledge_atom_created")
+  SECOND_BRAIN_UPDATE_CREATED  @map("second_brain_update_created")
+  SECOND_BRAIN_UPDATE_SKIPPED  @map("second_brain_update_skipped")
+  METRICS_SNAPSHOT_CREATED     @map("metrics_snapshot_created")
+  RUN_COMPLETED                @map("run_completed")
+  RUN_FAILED                   @map("run_failed")
+}
+
+enum ContextPackType {
+  TASK   @map("task")
+  MEMORY @map("memory")
+}
+
+enum ModelCallStatus {
+  PENDING   @map("pending")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
+enum SandboxSessionStatus {
+  CREATED   @map("created")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
+enum SandboxCommandStatus {
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
+enum CapabilityGrantStatus {
+  GRANTED @map("granted")
+  DENIED  @map("denied")
+}
+
+enum KnowledgeAtomType {
+  DEC @map("DEC")
+  INV @map("INV")
+  BRN @map("BRN")
+  GOT @map("GOT")
+  PAT @map("PAT")
+  RUN @map("RUN")
+  AGT @map("AGT")
+}
+
+enum KnowledgeAtomStatus {
+  CANDIDATE @map("candidate")
+  CURATED   @map("curated")
+  REJECTED  @map("rejected")
+}
+
+enum SecondBrainUpdateStatus {
+  CREATED @map("created")
+  SKIPPED @map("skipped")
+  FAILED  @map("failed")
+}
+
+model Run {
+  id                String                @id @default(uuid()) @db.Uuid
+  title             String
+  initialPrompt     String                @map("initial_prompt")
+  mode              String
+  status            RunStatus
+  globalGoal        String                @map("global_goal")
+  config            Json
+  startedAt         DateTime?             @map("started_at")
+  endedAt           DateTime?             @map("ended_at")
+  budgetTokens      Int?                  @map("budget_tokens")
+  budgetCost        Decimal?              @map("budget_cost") @db.Decimal(10, 4)
+  budgetTimeSeconds Int?                  @map("budget_time_seconds")
+  finalSummary      String?               @map("final_summary")
+  stopReason        String?               @map("stop_reason")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  updatedAt         DateTime              @updatedAt @map("updated_at")
+  goals             Goal[]
+  events            Event[]
+  contextPacks      ContextPack[]
+  modelCalls        ModelCall[]
+  metricsSnapshots  MetricsSnapshot[]
+  sandboxSessions   SandboxSession[]
+  capabilityGrants  CapabilityGrant[]
+  knowledgeAtoms    KnowledgeAtom[]
+  secondBrainUpdates SecondBrainUpdate[]
+  agentSessions     AgentSession[]
+
+  @@map("runs")
+}
+
+model Agent {
+  id           String         @id @default(uuid()) @db.Uuid
+  slug         String         @unique
+  label        String
+  role         String
+  isActive     Boolean        @default(true) @map("is_active")
+  config       Json
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  sessions     AgentSession[]
+  ownedGoals   Goal[]         @relation("GoalOwner")
+  contextPacks ContextPack[]
+  atoms        KnowledgeAtom[] @relation("KnowledgeAtomAuthor")
+
+  @@map("agents")
+}
+
+model AgentSession {
+  id          String             @id @default(uuid()) @db.Uuid
+  runId       String             @map("run_id") @db.Uuid
+  agentId     String             @map("agent_id") @db.Uuid
+  status      AgentSessionStatus
+  startedAt   DateTime?          @map("started_at")
+  completedAt DateTime?          @map("completed_at")
+  summary     String?
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+  run         Run                @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agent       Agent              @relation(fields: [agentId], references: [id])
+  modelCalls  ModelCall[]
+  sandboxes   SandboxSession[]
+  grants      CapabilityGrant[]
+
+  @@map("agent_sessions")
+}
+
+model Goal {
+  id                 String             @id @default(uuid()) @db.Uuid
+  runId              String             @map("run_id") @db.Uuid
+  parentGoalId       String?            @map("parent_goal_id") @db.Uuid
+  title              String
+  description        String
+  status             GoalStatus
+  priority           GoalPriority
+  ownerAgentId       String?            @map("owner_agent_id") @db.Uuid
+  participants       Json
+  validationCriteria Json               @map("validation_criteria")
+  blockers           Json
+  createdBy          String             @map("created_by")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  validatedAt        DateTime?          @map("validated_at")
+  run                Run                @relation(fields: [runId], references: [id], onDelete: Cascade)
+  parentGoal         Goal?              @relation("GoalTree", fields: [parentGoalId], references: [id])
+  childGoals         Goal[]             @relation("GoalTree")
+  ownerAgent         Agent?             @relation("GoalOwner", fields: [ownerAgentId], references: [id])
+  statusHistory      GoalStatusHistory[]
+  contextPacks       ContextPack[]
+
+  @@map("goals")
+}
+
+model GoalStatusHistory {
+  id             String      @id @default(uuid()) @db.Uuid
+  goalId         String      @map("goal_id") @db.Uuid
+  previousStatus GoalStatus? @map("previous_status")
+  newStatus      GoalStatus  @map("new_status")
+  reason         String
+  changedBy      String      @map("changed_by")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  goal           Goal        @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@map("goal_status_history")
+}
+
+model Event {
+  id         String    @id @default(uuid()) @db.Uuid
+  runId      String    @map("run_id") @db.Uuid
+  sourceType String    @map("source_type")
+  sourceId   String?   @map("source_id")
+  eventType  EventType @map("event_type")
+  summary    String
+  payload    Json
+  createdAt  DateTime  @default(now()) @map("created_at")
+  run        Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("events")
+}
+
+model ContextPack {
+  id            String          @id @default(uuid()) @db.Uuid
+  runId         String          @map("run_id") @db.Uuid
+  agentId       String?         @map("agent_id") @db.Uuid
+  goalId        String          @map("goal_id") @db.Uuid
+  contextType   ContextPackType @map("context_type")
+  inputSources  Json            @map("input_sources")
+  content       String
+  tokenEstimate Int             @map("token_estimate")
+  createdBy     String          @map("created_by")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  run           Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agent         Agent?          @relation(fields: [agentId], references: [id])
+  goal          Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@map("context_packs")
+}
+
+model ModelCall {
+  id             String          @id @default(uuid()) @db.Uuid
+  runId          String          @map("run_id") @db.Uuid
+  agentSessionId String          @map("agent_session_id") @db.Uuid
+  provider       String
+  model          String
+  inputTokens    Int?            @map("input_tokens")
+  outputTokens   Int?            @map("output_tokens")
+  costEstimate   Decimal?        @map("cost_estimate") @db.Decimal(10, 4)
+  latencyMs      Int?            @map("latency_ms")
+  params         Json
+  status         ModelCallStatus
+  responseText   String?         @map("response_text")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  run            Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agentSession   AgentSession    @relation(fields: [agentSessionId], references: [id], onDelete: Cascade)
+
+  @@map("model_calls")
+}
+
+model MetricsSnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  runId        String   @map("run_id") @db.Uuid
+  tokensIn     Int      @default(0) @map("tokens_in")
+  tokensOut    Int      @default(0) @map("tokens_out")
+  costEstimate Decimal? @map("cost_estimate") @db.Decimal(10, 4)
+  latencyMs    Int?     @map("latency_ms")
+  payload      Json
+  createdAt    DateTime @default(now()) @map("created_at")
+  run          Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("metrics_snapshots")
+}
+
+model SandboxSession {
+  id             String               @id @default(uuid()) @db.Uuid
+  runId          String               @map("run_id") @db.Uuid
+  agentSessionId String?              @map("agent_session_id") @db.Uuid
+  provider       String
+  status         SandboxSessionStatus
+  capabilities   Json
+  config         Json
+  startedAt      DateTime?            @map("started_at")
+  endedAt        DateTime?            @map("ended_at")
+  run            Run                  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agentSession   AgentSession?        @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+  commands       SandboxCommand[]
+
+  @@map("sandbox_sessions")
+}
+
+model SandboxCommand {
+  id               String               @id @default(uuid()) @db.Uuid
+  sandboxSessionId String               @map("sandbox_session_id") @db.Uuid
+  command          String
+  status           SandboxCommandStatus
+  exitCode         Int?                 @map("exit_code")
+  stdoutPreview    String?              @map("stdout_preview")
+  stderrPreview    String?              @map("stderr_preview")
+  filesChanged     Json                 @map("files_changed")
+  artifactsCreated Json                 @map("artifacts_created")
+  durationMs       Int?                 @map("duration_ms")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  sandboxSession   SandboxSession       @relation(fields: [sandboxSessionId], references: [id], onDelete: Cascade)
+
+  @@map("sandbox_commands")
+}
+
+model CapabilityGrant {
+  id                  String                @id @default(uuid()) @db.Uuid
+  runId               String                @map("run_id") @db.Uuid
+  agentSessionId      String?               @map("agent_session_id") @db.Uuid
+  workflowActionId    String?               @map("workflow_action_id") @db.Uuid
+  requestedCapabilities Json                @map("requested_capabilities")
+  grantedCapabilities Json                  @map("granted_capabilities")
+  deniedCapabilities  Json                  @map("denied_capabilities")
+  reason              String
+  status              CapabilityGrantStatus
+  createdAt           DateTime              @default(now()) @map("created_at")
+  run                 Run                   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agentSession        AgentSession?         @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+
+  @@map("capability_grants")
+}
+
+model KnowledgeAtom {
+  id               String              @id @default(uuid()) @db.Uuid
+  runId            String              @map("run_id") @db.Uuid
+  sourceType       String              @map("source_type")
+  sourceId         String              @map("source_id")
+  atomType         KnowledgeAtomType   @map("atom_type")
+  title            String
+  summary          String
+  status           KnowledgeAtomStatus
+  tags             Json
+  payload          Json
+  createdByAgentId String?             @map("created_by_agent_id") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at")
+  run              Run                 @relation(fields: [runId], references: [id], onDelete: Cascade)
+  createdByAgent   Agent?              @relation("KnowledgeAtomAuthor", fields: [createdByAgentId], references: [id])
+
+  @@map("knowledge_atoms")
+}
+
+model SecondBrainUpdate {
+  id                String                  @id @default(uuid()) @db.Uuid
+  runId             String                  @map("run_id") @db.Uuid
+  status            SecondBrainUpdateStatus
+  inputAtoms        Json                    @map("input_atoms")
+  createdNotes      Json                    @map("created_notes")
+  updatedNotes      Json                    @map("updated_notes")
+  skippedDuplicates Json                    @map("skipped_duplicates")
+  warnings          Json
+  createdAt         DateTime                @default(now()) @map("created_at")
+  run               Run                     @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@map("second_brain_updates")
+}

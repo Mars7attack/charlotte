@@ -1,0 +1,22 @@
+agents:
+  project_director:
+    role: project_director
+    label: Project Director
+    enabled: true
+    prompt_path: packages/prompts/agents/project_director.md
+  product_manager:
+    role: product_manager
+    label: Product Manager
+    enabled: false
+  cto:
+    role: cto
+    label: CTO
+    enabled: false
+  marketing_supervisor:
+    role: marketing_supervisor
+    label: Marketing Supervisor
+    enabled: false
+  review_lead:
+    role: review_lead
+    label: Review Lead
+    enabled: false

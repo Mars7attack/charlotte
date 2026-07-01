@@ -1,0 +1,13 @@
+statuses:
+  - not_started
+  - in_progress
+  - blocked
+  - validated
+priorities:
+  - low
+  - medium
+  - high
+  - critical
+validation:
+  require_global_goal: true
+  allow_nested_goals: false

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/context-pack.schema.json",
+  "title": "ContextPack",
+  "type": "object",
+  "required": [
+    "type",
+    "sources",
+    "content",
+    "tokenEstimate",
+    "runId",
+    "goalId"
+  ],
+  "properties": {
+    "type": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "content": {
+      "type": "string"
+    },
+    "tokenEstimate": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "runId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "goalId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

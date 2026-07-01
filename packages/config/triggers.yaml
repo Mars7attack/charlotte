@@ -1,0 +1,7 @@
+triggers:
+  goal_ready_for_review:
+    enabled: false
+  goal_blocked:
+    enabled: false
+  run_completed:
+    enabled: false

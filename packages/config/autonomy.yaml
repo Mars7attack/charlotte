@@ -1,0 +1,6 @@
+dangerous_autonomy:
+  enabled: false
+  allow_git_write: false
+  allow_network_side_effects: false
+goal_engine:
+  enabled: false

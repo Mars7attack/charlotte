@@ -1,0 +1,8 @@
+views:
+  runs: true
+  run_overview: true
+  timeline: true
+  context_packs: true
+  model_calls: true
+  sandbox_smoke: true
+  memory_smoke: true

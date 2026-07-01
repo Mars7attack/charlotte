@@ -1,0 +1,13 @@
+capabilities:
+  run_shell:
+    enabled: true
+    description: Execute the Phase 01 sandbox smoke command only.
+  read_file:
+    enabled: true
+    description: Read files inside the sandbox root.
+  write_file:
+    enabled: true
+    description: Write files inside the sandbox root.
+  list_files:
+    enabled: true
+    description: List files inside the sandbox root.

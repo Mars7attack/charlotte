@@ -1,0 +1,5 @@
+provider: local
+allowed_commands:
+  - ["python3", "-c", "print('charlotte-sandbox-smoke')"]
+session:
+  destroy_on_completion: true

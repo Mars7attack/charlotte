@@ -1,0 +1,23 @@
+timeline_page_size: 200
+payload_level: detailed
+event_types:
+  - run_created
+  - goal_created
+  - run_started
+  - goal_status_changed
+  - context_pack_created
+  - model_routed
+  - agent_started
+  - model_call_started
+  - model_call_completed
+  - model_call_failed
+  - agent_completed
+  - sandbox_session_started
+  - capability_grant_created
+  - sandbox_command_executed
+  - knowledge_atom_created
+  - second_brain_update_created
+  - second_brain_update_skipped
+  - metrics_snapshot_created
+  - run_completed
+  - run_failed
