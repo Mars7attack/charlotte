@@ -139,6 +139,18 @@ class WorkSessionRepository:
     def find_by_workflow_action(self, workflow_action_id: str) -> WorkSession | None:
         return self.session.scalar(select(WorkSession).where(WorkSession.workflow_action_id == workflow_action_id))
 
+    def find_by_workflow_action_and_session_type(
+        self,
+        workflow_action_id: str,
+        session_type: str | None,
+    ) -> WorkSession | None:
+        stmt = select(WorkSession).where(WorkSession.workflow_action_id == workflow_action_id)
+        if session_type is None:
+            stmt = stmt.where(WorkSession.session_type.is_(None))
+        else:
+            stmt = stmt.where(WorkSession.session_type == session_type)
+        return self.session.scalar(stmt)
+
 
 class DecisionRepository:
     def __init__(self, session: Session) -> None:

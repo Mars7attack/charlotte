@@ -3,20 +3,146 @@ agents:
     role: project_director
     label: Project Director
     enabled: true
+    level: executive
+    agent_type: supervisor
+    team: leadership
     prompt_path: packages/prompts/agents/project_director.md
-  product_manager:
-    role: product_manager
-    label: Product Manager
-    enabled: false
-  cto:
-    role: cto
-    label: CTO
-    enabled: false
+    output_contract: project_director_brief
+    default_model: google/gemma-4-31b-it:free
+    capabilities:
+      - decompose_scope
+      - consolidate_rollups
+      - arbitrate_direction
+    allowed_session_types: []
+    domain: project
+    budget:
+      max_tokens: 700
+      timeout_seconds: 45
+  product_supervisor:
+    role: product_supervisor
+    label: Product Supervisor
+    enabled: true
+    level: supervisor
+    agent_type: supervisor
+    team: product
+    prompt_path: packages/prompts/agents/product_supervisor.md
+    output_contract: supervisor_rollup_report
+    default_model: google/gemma-4-31b-it:free
+    capabilities:
+      - synthesize_product_scope
+      - propose_product_decisions
+    allowed_session_types:
+      - product_discovery_scope
+    domain: product
+    budget:
+      max_tokens: 900
+      timeout_seconds: 60
+  cto_supervisor:
+    role: cto_supervisor
+    label: CTO Supervisor
+    enabled: true
+    level: supervisor
+    agent_type: supervisor
+    team: cto
+    prompt_path: packages/prompts/agents/cto_supervisor.md
+    output_contract: supervisor_rollup_report
+    default_model: openai/gpt-oss-120b:free
+    capabilities:
+      - synthesize_architecture
+      - propose_technical_decisions
+    allowed_session_types:
+      - cto_architecture_feasibility
+    domain: cto
+    budget:
+      max_tokens: 900
+      timeout_seconds: 60
+  review_supervisor:
+    role: review_supervisor
+    label: Review Supervisor
+    enabled: true
+    level: supervisor
+    agent_type: supervisor
+    team: review
+    prompt_path: packages/prompts/agents/review_supervisor.md
+    output_contract: review_report
+    default_model: google/gemma-4-31b-it:free
+    capabilities:
+      - review_rollups
+      - surface_contradictions
+    allowed_session_types: []
+    domain: review
+    budget:
+      max_tokens: 700
+      timeout_seconds: 45
+  product_scope_agent:
+    role: product_scope_agent
+    label: Product Scope Agent
+    enabled: true
+    level: subagent
+    agent_type: subagent
+    team: product
+    parent_role: product_supervisor
+    prompt_path: packages/prompts/agents/product_scope_agent.md
+    output_contract: subagent_report
+    default_model: google/gemma-4-31b-it:free
+    capabilities:
+      - frame_problem
+      - isolate_non_goals
+    allowed_session_types:
+      - product_discovery_scope
+    domain: product
+    budget:
+      max_tokens: 500
+      timeout_seconds: 45
+  cto_architecture_agent:
+    role: cto_architecture_agent
+    label: CTO Architecture Agent
+    enabled: true
+    level: subagent
+    agent_type: subagent
+    team: cto
+    parent_role: cto_supervisor
+    prompt_path: packages/prompts/agents/cto_architecture_agent.md
+    output_contract: subagent_report
+    default_model: openai/gpt-oss-120b:free
+    capabilities:
+      - compare_architecture_options
+      - surface_delivery_risks
+    allowed_session_types:
+      - cto_architecture_feasibility
+    domain: cto
+    budget:
+      max_tokens: 500
+      timeout_seconds: 45
   marketing_supervisor:
     role: marketing_supervisor
     label: Marketing Supervisor
     enabled: false
+    level: supervisor
+    agent_type: supervisor
+    team: marketing
+    prompt_path: packages/prompts/agents/review_supervisor.md
+    output_contract: supervisor_rollup_report
+    default_model: google/gemma-4-31b-it:free
+    capabilities: []
+    allowed_session_types: []
+    domain: marketing
+    budget:
+      max_tokens: 500
+      timeout_seconds: 45
   review_lead:
     role: review_lead
     label: Review Lead
     enabled: false
+    level: supervisor
+    agent_type: supervisor
+    team: review
+    prompt_path: packages/prompts/agents/review_supervisor.md
+    output_contract: review_report
+    default_model: google/gemma-4-31b-it:free
+    capabilities: []
+    allowed_session_types: []
+    domain: review
+    budget:
+      max_tokens: 500
+      timeout_seconds: 45

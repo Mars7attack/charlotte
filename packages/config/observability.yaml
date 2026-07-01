@@ -2,6 +2,7 @@ timeline_page_size: 300
 payload_level: detailed
 event_types:
   - run_created
+  - agent_registry_loaded
   - goal_created
   - goal_child_created
   - run_started
@@ -10,10 +11,15 @@ event_types:
   - context_pack_created
   - model_routed
   - agent_started
+  - agent_session_started
   - model_call_started
   - model_call_completed
   - model_call_failed
   - agent_completed
+  - agent_session_completed
+  - agent_session_failed
+  - agent_output_validated
+  - agent_output_validation_failed
   - sandbox_session_started
   - capability_grant_created
   - sandbox_command_executed
@@ -29,7 +35,12 @@ event_types:
   - workflow_action_skipped
   - work_session_started
   - work_session_completed
+  - domain_work_session_started
+  - domain_work_session_completed
   - decision_proposed
+  - subagent_report_created
+  - supervisor_rollup_created
+  - review_report_created
   - role_snapshot_created
   - tool_called
   - control_loop_completed

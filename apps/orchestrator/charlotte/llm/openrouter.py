@@ -38,6 +38,9 @@ class OpenRouterClient:
         temperature: float,
         max_tokens: int,
         timeout_seconds: int,
+        response_format: dict[str, Any] | None = None,
+        plugins: list[dict[str, Any]] | None = None,
+        structured_outputs: bool | None = None,
     ) -> ChatCompletionResult:
         self.settings.require_openrouter_api_key()
 
@@ -47,6 +50,12 @@ class OpenRouterClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if response_format is not None:
+            request_payload["response_format"] = response_format
+        if plugins:
+            request_payload["plugins"] = plugins
+        if structured_outputs is not None:
+            request_payload["structured_outputs"] = structured_outputs
 
         started = perf_counter()
         try:

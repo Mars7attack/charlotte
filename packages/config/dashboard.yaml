@@ -3,6 +3,9 @@ views:
   run_overview: true
   timeline: true
   goals: true
+  agents: true
+  agent_sessions: true
+  reports: true
   triggers: true
   workflow_actions: true
   work_sessions: true

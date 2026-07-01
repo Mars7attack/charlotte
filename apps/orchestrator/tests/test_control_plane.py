@@ -140,3 +140,6 @@ def test_dispatcher_creates_work_session_and_decision_once(db_session) -> None:
     assert any(trigger.trigger_type == TriggerType.DECISION_PROPOSED for trigger in run.triggers)
     assert all(action.status in {WorkflowActionStatus.COMPLETED, WorkflowActionStatus.SKIPPED} for action in run.workflow_actions)
     assert len(run.tool_calls) >= 2
+    review_actions = [action for action in run.workflow_actions if action.action_type == WorkflowActionType.REVIEW_TASK]
+    assert len(review_actions) == 1
+    assert review_actions[0].output_payload["review_mode"] == "phase02_fallback"

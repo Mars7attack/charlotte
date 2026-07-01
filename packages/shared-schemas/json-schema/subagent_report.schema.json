@@ -1,0 +1,335 @@
+{
+  "$defs": {
+    "ArtifactCreated": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 300,
+          "minLength": 3,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "maxLength": 80,
+          "minLength": 2,
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 140,
+          "minLength": 2,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "description"
+      ],
+      "title": "ArtifactCreated",
+      "type": "object"
+    },
+    "DecisionPacket": {
+      "additionalProperties": false,
+      "properties": {
+        "alternatives_considered": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Alternatives Considered",
+          "type": "array"
+        },
+        "contract_version": {
+          "default": "1.0",
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "decision_type": {
+          "enum": [
+            "product",
+            "technical",
+            "marketing",
+            "architecture",
+            "workflow",
+            "sandbox",
+            "context",
+            "second_brain"
+          ],
+          "title": "Decision Type",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 2000,
+          "minLength": 8,
+          "title": "Description",
+          "type": "string"
+        },
+        "impacted_artifacts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Impacted Artifacts",
+          "type": "array"
+        },
+        "impacted_goals": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Impacted Goals",
+          "type": "array"
+        },
+        "owner": {
+          "maxLength": 120,
+          "minLength": 3,
+          "title": "Owner",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 3000,
+          "minLength": 8,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "risks": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Risks",
+          "type": "array"
+        },
+        "schema_name": {
+          "const": "decision_packet",
+          "default": "decision_packet",
+          "title": "Schema Name",
+          "type": "string"
+        },
+        "schema_version": {
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "default": "proposed",
+          "enum": [
+            "proposed",
+            "validated",
+            "rejected",
+            "superseded",
+            "deprecated"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "supersedes_decision_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supersedes Decision Id"
+        },
+        "title": {
+          "maxLength": 180,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "decision_type",
+        "owner",
+        "rationale"
+      ],
+      "title": "DecisionPacket",
+      "type": "object"
+    },
+    "ReportFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "default": 0.7,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "detail": {
+          "maxLength": 2000,
+          "minLength": 8,
+          "title": "Detail",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "detail"
+      ],
+      "title": "ReportFinding",
+      "type": "object"
+    },
+    "SecondBrainCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "maxLength": 600,
+          "minLength": 8,
+          "title": "Summary",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Tags",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "summary"
+      ],
+      "title": "SecondBrainCandidate",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Agent",
+      "type": "string"
+    },
+    "artifacts_created": {
+      "items": {
+        "$ref": "#/$defs/ArtifactCreated"
+      },
+      "maxItems": 6,
+      "title": "Artifacts Created",
+      "type": "array"
+    },
+    "blockers": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Blockers",
+      "type": "array"
+    },
+    "contract_version": {
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "decisions_proposed": {
+      "items": {
+        "$ref": "#/$defs/DecisionPacket"
+      },
+      "maxItems": 6,
+      "title": "Decisions Proposed",
+      "type": "array"
+    },
+    "evidence": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Evidence",
+      "type": "array"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/ReportFinding"
+      },
+      "maxItems": 8,
+      "title": "Findings",
+      "type": "array"
+    },
+    "recommendations": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Recommendations",
+      "type": "array"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Risks",
+      "type": "array"
+    },
+    "schema_name": {
+      "const": "subagent_report",
+      "default": "subagent_report",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "second_brain_candidates": {
+      "items": {
+        "$ref": "#/$defs/SecondBrainCandidate"
+      },
+      "maxItems": 6,
+      "title": "Second Brain Candidates",
+      "type": "array"
+    },
+    "summary": {
+      "maxLength": 3000,
+      "minLength": 12,
+      "title": "Summary",
+      "type": "string"
+    },
+    "task": {
+      "maxLength": 1000,
+      "minLength": 8,
+      "title": "Task",
+      "type": "string"
+    }
+  },
+  "required": [
+    "agent",
+    "task",
+    "summary"
+  ],
+  "title": "SubagentReport",
+  "type": "object"
+}

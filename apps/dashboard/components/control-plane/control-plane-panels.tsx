@@ -54,12 +54,14 @@ export function ControlPlanePanels({
 
       <Panel title="Work Sessions" items={workSessions.map((workSession) => ({
         id: workSession.id,
-        label: "work_session",
+        label: workSession.sessionType ?? "work_session",
         status: workSession.status,
         summary: workSession.title,
         createdAt: workSession.createdAt,
         payload: {
           goalId: workSession.goalId,
+          domain: workSession.domain,
+          inputContextPackId: workSession.inputContextPackId,
           summary: workSession.summary,
           rollupReport: workSession.rollupReport,
         },
@@ -73,6 +75,8 @@ export function ControlPlanePanels({
         createdAt: decision.createdAt,
         payload: {
           goalId: decision.goalId,
+          sourceAgentSessionId: decision.sourceAgentSessionId,
+          sourceWorkSessionId: decision.sourceWorkSessionId,
           rationale: decision.rationale,
           alternatives: decision.alternativesConsidered,
           payload: decision.payload,

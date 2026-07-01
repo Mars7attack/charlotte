@@ -11,3 +11,12 @@ capabilities:
   list_files:
     enabled: true
     description: List files inside the sandbox root.
+  synthesize_product_scope:
+    enabled: true
+    description: Produce a structured product rollup from a constrained context pack.
+  synthesize_architecture:
+    enabled: true
+    description: Produce a structured technical rollup from a constrained context pack.
+  review_rollups:
+    enabled: true
+    description: Compare Product and CTO rollups and emit a minimal review contract.

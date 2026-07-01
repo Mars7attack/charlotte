@@ -21,6 +21,11 @@ enum AgentSessionStatus {
   FAILED    @map("failed")
 }
 
+enum ValidationStatus {
+  VALID   @map("valid")
+  INVALID @map("invalid")
+}
+
 enum GoalStatus {
   NOT_STARTED       @map("not_started")
   IN_PROGRESS       @map("in_progress")
@@ -43,6 +48,7 @@ enum GoalPriority {
 
 enum EventType {
   RUN_CREATED                 @map("run_created")
+  AGENT_REGISTRY_LOADED       @map("agent_registry_loaded")
   GOAL_CREATED                @map("goal_created")
   GOAL_CHILD_CREATED          @map("goal_child_created")
   RUN_STARTED                 @map("run_started")
@@ -51,10 +57,15 @@ enum EventType {
   CONTEXT_PACK_CREATED        @map("context_pack_created")
   MODEL_ROUTED                @map("model_routed")
   AGENT_STARTED               @map("agent_started")
+  AGENT_SESSION_STARTED       @map("agent_session_started")
   MODEL_CALL_STARTED          @map("model_call_started")
   MODEL_CALL_COMPLETED        @map("model_call_completed")
   MODEL_CALL_FAILED           @map("model_call_failed")
   AGENT_COMPLETED             @map("agent_completed")
+  AGENT_SESSION_COMPLETED     @map("agent_session_completed")
+  AGENT_SESSION_FAILED        @map("agent_session_failed")
+  AGENT_OUTPUT_VALIDATED      @map("agent_output_validated")
+  AGENT_OUTPUT_VALIDATION_FAILED @map("agent_output_validation_failed")
   SANDBOX_SESSION_STARTED     @map("sandbox_session_started")
   CAPABILITY_GRANT_CREATED    @map("capability_grant_created")
   SANDBOX_COMMAND_EXECUTED    @map("sandbox_command_executed")
@@ -70,7 +81,12 @@ enum EventType {
   WORKFLOW_ACTION_SKIPPED     @map("workflow_action_skipped")
   WORK_SESSION_STARTED        @map("work_session_started")
   WORK_SESSION_COMPLETED      @map("work_session_completed")
+  DOMAIN_WORK_SESSION_STARTED @map("domain_work_session_started")
+  DOMAIN_WORK_SESSION_COMPLETED @map("domain_work_session_completed")
   DECISION_PROPOSED           @map("decision_proposed")
+  SUBAGENT_REPORT_CREATED     @map("subagent_report_created")
+  SUPERVISOR_ROLLUP_CREATED   @map("supervisor_rollup_created")
+  REVIEW_REPORT_CREATED       @map("review_report_created")
   ROLE_SNAPSHOT_CREATED       @map("role_snapshot_created")
   TOOL_CALLED                 @map("tool_called")
   CONTROL_LOOP_COMPLETED      @map("control_loop_completed")
@@ -81,8 +97,10 @@ enum EventType {
 }
 
 enum ContextPackType {
-  TASK   @map("task")
-  MEMORY @map("memory")
+  TASK              @map("task")
+  CONTINUATION      @map("continuation")
+  SUPERVISOR_REVIEW @map("supervisor_review")
+  MEMORY            @map("memory")
 }
 
 enum ModelCallStatus {
@@ -197,6 +215,9 @@ enum DecisionType {
 
 enum RoleSnapshotRole {
   PROJECT_DIRECTOR @map("project_director")
+  PRODUCT_SUPERVISOR @map("product_supervisor")
+  CTO_SUPERVISOR   @map("cto_supervisor")
+  REVIEW_SUPERVISOR @map("review_supervisor")
   CONTROL_PLANE    @map("control_plane")
 }
 
@@ -270,22 +291,36 @@ model Agent {
 }
 
 model AgentSession {
-  id          String             @id @default(uuid()) @db.Uuid
-  runId       String             @map("run_id") @db.Uuid
-  agentId     String             @map("agent_id") @db.Uuid
-  status      AgentSessionStatus
-  startedAt   DateTime?          @map("started_at")
-  completedAt DateTime?          @map("completed_at")
-  summary     String?
-  createdAt   DateTime           @default(now()) @map("created_at")
-  updatedAt   DateTime           @updatedAt @map("updated_at")
-  run         Run                @relation(fields: [runId], references: [id], onDelete: Cascade)
-  agent       Agent              @relation(fields: [agentId], references: [id])
-  modelCalls  ModelCall[]
-  sandboxes   SandboxSession[]
-  grants      CapabilityGrant[]
-  toolCalls   ToolCall[]
+  id               String             @id @default(uuid()) @db.Uuid
+  runId            String             @map("run_id") @db.Uuid
+  agentId          String             @map("agent_id") @db.Uuid
+  workSessionId    String?            @map("work_session_id") @db.Uuid
+  contextPackId    String?            @map("context_pack_id") @db.Uuid
+  status           AgentSessionStatus
+  startedAt        DateTime?          @map("started_at")
+  completedAt      DateTime?          @map("completed_at")
+  summary          String?
+  outputContract   String?            @map("output_contract")
+  outputPayload    Json?              @map("output_payload")
+  validationStatus ValidationStatus?  @map("validation_status")
+  validationErrors Json?              @map("validation_errors")
+  repairAttempts   Int                @default(0) @map("repair_attempts")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  run              Run                @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agent            Agent              @relation(fields: [agentId], references: [id])
+  workSession      WorkSession?       @relation(fields: [workSessionId], references: [id], onDelete: SetNull)
+  contextPack      ContextPack?       @relation(fields: [contextPackId], references: [id], onDelete: SetNull)
+  modelCalls       ModelCall[]
+  sandboxes        SandboxSession[]
+  grants           CapabilityGrant[]
+  toolCalls        ToolCall[]
+  proposedDecisions Decision[]        @relation("DecisionSourceAgentSession")
 
+  @@index([runId, agentId, createdAt])
+  @@index([workSessionId])
+  @@index([outputContract])
+  @@index([validationStatus])
   @@map("agent_sessions")
 }
 
@@ -363,6 +398,8 @@ model ContextPack {
   run           Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
   agent         Agent?          @relation(fields: [agentId], references: [id])
   goal          Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  inputToWorkSessions WorkSession[] @relation("WorkSessionInputContextPack")
+  agentSessions AgentSession[]
 
   @@index([runId, createdAt])
   @@map("context_packs")
@@ -538,24 +575,32 @@ model WorkflowAction {
 }
 
 model WorkSession {
-  id               String            @id @default(uuid()) @db.Uuid
-  runId            String            @map("run_id") @db.Uuid
-  workflowActionId String?           @map("workflow_action_id") @db.Uuid
-  ownerAgentId     String            @map("owner_agent_id") @db.Uuid
-  goalId           String            @map("goal_id") @db.Uuid
-  title            String
-  status           WorkSessionStatus
-  summary          String
-  startedAt        DateTime?         @map("started_at")
-  endedAt          DateTime?         @map("ended_at")
-  rollupReport     Json              @map("rollup_report")
-  createdAt        DateTime          @default(now()) @map("created_at")
-  run              Run               @relation(fields: [runId], references: [id], onDelete: Cascade)
-  workflowAction   WorkflowAction?   @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
-  ownerAgent       Agent             @relation("WorkSessionOwner", fields: [ownerAgentId], references: [id])
-  goal             Goal              @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  id                 String            @id @default(uuid()) @db.Uuid
+  runId              String            @map("run_id") @db.Uuid
+  workflowActionId   String?           @map("workflow_action_id") @db.Uuid
+  ownerAgentId       String            @map("owner_agent_id") @db.Uuid
+  goalId             String            @map("goal_id") @db.Uuid
+  title              String
+  status             WorkSessionStatus
+  sessionType        String?           @map("session_type")
+  domain             String?
+  inputContextPackId String?           @map("input_context_pack_id") @db.Uuid
+  summary            String
+  startedAt          DateTime?         @map("started_at")
+  endedAt            DateTime?         @map("ended_at")
+  rollupReport       Json              @map("rollup_report")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  run                Run               @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowAction     WorkflowAction?   @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  ownerAgent         Agent             @relation("WorkSessionOwner", fields: [ownerAgentId], references: [id])
+  goal               Goal              @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  inputContextPack   ContextPack?      @relation("WorkSessionInputContextPack", fields: [inputContextPackId], references: [id], onDelete: SetNull)
+  agentSessions      AgentSession[]
+  proposedDecisions  Decision[]        @relation("DecisionSourceWorkSession")
 
+  @@unique([workflowActionId, sessionType])
   @@index([runId, status, createdAt])
+  @@index([runId, domain, sessionType])
   @@map("work_sessions")
 }
 
@@ -564,6 +609,8 @@ model Decision {
   runId                 String          @map("run_id") @db.Uuid
   workflowActionId      String?         @map("workflow_action_id") @db.Uuid
   goalId                String?         @map("goal_id") @db.Uuid
+  sourceAgentSessionId  String?         @map("source_agent_session_id") @db.Uuid
+  sourceWorkSessionId   String?         @map("source_work_session_id") @db.Uuid
   title                 String
   description           String
   status                DecisionStatus
@@ -578,11 +625,15 @@ model Decision {
   run                   Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
   workflowAction        WorkflowAction? @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
   goal                  Goal?           @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  sourceAgentSession    AgentSession?   @relation("DecisionSourceAgentSession", fields: [sourceAgentSessionId], references: [id], onDelete: SetNull)
+  sourceWorkSession     WorkSession?    @relation("DecisionSourceWorkSession", fields: [sourceWorkSessionId], references: [id], onDelete: SetNull)
   ownerAgent            Agent           @relation("DecisionOwner", fields: [ownerAgentId], references: [id])
   supersedesDecision    Decision?       @relation("DecisionSupersession", fields: [supersedesDecisionId], references: [id], onDelete: SetNull)
   supersededBy          Decision[]      @relation("DecisionSupersession")
 
   @@index([runId, status, createdAt])
+  @@index([sourceAgentSessionId])
+  @@index([sourceWorkSessionId])
   @@map("decisions")
 }
 

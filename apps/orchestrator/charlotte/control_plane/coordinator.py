@@ -58,21 +58,28 @@ class RunCoordinator:
                 self._resolve_trigger(trigger, status=TriggerStatus.RESOLVED, reason="equivalent_action_exists")
                 continue
 
+            goal = None
+            phase03 = None
+            if trigger.source_type == "goal":
+                goal = self.goal_repository.get_required(trigger.source_id)
+                raw_phase03 = goal.validation_criteria.get("phase03")
+                phase03 = raw_phase03 if isinstance(raw_phase03, dict) else None
             action = WorkflowAction(
                 run_id=trigger.run_id,
                 trigger_id=trigger.id,
                 dedupe_key=dedupe_key,
                 action_type=action_type,
                 requested_by="control_plane.coordinator",
-                assigned_to="project_director",
+                assigned_to=self._assigned_role_for_trigger(trigger, goal),
                 status=WorkflowActionStatus.PENDING,
-                reason=self._action_reason(trigger, action_type),
+                reason=self._action_reason(trigger, action_type, goal=goal),
                 input_payload={
                     "trigger_id": trigger.id,
                     "trigger_type": trigger.trigger_type.value,
                     "source_type": trigger.source_type,
                     "source_id": trigger.source_id,
                     "trigger_payload": trigger.payload,
+                    "phase03": phase03,
                 },
             )
             self.session.add(action)
@@ -109,8 +116,30 @@ class RunCoordinator:
             return WorkflowActionType.RUN_FINALIZATION
         return None
 
-    def _action_reason(self, trigger: Trigger, action_type: WorkflowActionType) -> str:
+    def _action_reason(
+        self,
+        trigger: Trigger,
+        action_type: WorkflowActionType,
+        *,
+        goal,
+    ) -> str:
+        if goal is not None:
+            phase03 = goal.validation_criteria.get("phase03")
+            if isinstance(phase03, dict) and action_type == WorkflowActionType.WORK_SESSION:
+                return (
+                    f"Coordinator requested {phase03.get('session_type')} because goal '{goal.title}' "
+                    f"is blocked and requires domain work."
+                )
         return f"Coordinator created {action_type.value} from trigger {trigger.trigger_type.value}."
+
+    def _assigned_role_for_trigger(self, trigger: Trigger, goal) -> str | None:
+        if goal is not None:
+            phase03 = goal.validation_criteria.get("phase03")
+            if isinstance(phase03, dict):
+                return str(phase03.get("owner_role") or "").strip() or "project_director"
+        if trigger.trigger_type == TriggerType.GOAL_READY_FOR_REVIEW:
+            return "review_supervisor"
+        return "project_director"
 
     def _resolve_trigger(self, trigger: Trigger, *, status: TriggerStatus, reason: str) -> None:
         trigger.status = status

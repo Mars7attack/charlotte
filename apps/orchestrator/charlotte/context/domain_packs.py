@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from charlotte.persistence.event_store import EventStore
+from charlotte.persistence.models import ContextPack, ContextPackType, Decision, Event, EventType, Goal, RoleSnapshot, Run, WorkSession
+from charlotte.second_brain.store import SecondBrainStore
+
+
+def _serialize_payload(payload: dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
+
+
+class DomainContextBuilder:
+    def __init__(self, session: Session, event_store: EventStore, second_brain: SecondBrainStore) -> None:
+        self.session = session
+        self.event_store = event_store
+        self.second_brain = second_brain
+
+    def build_task_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        role: str,
+        output_contract: str,
+    ) -> ContextPack:
+        recent_rollups = self.session.scalars(
+            select(WorkSession)
+            .where(WorkSession.run_id == run.id, WorkSession.rollup_report.is_not(None))
+            .order_by(WorkSession.created_at.desc())
+            .limit(3)
+        ).all()
+        recent_decisions = self.session.scalars(
+            select(Decision).where(Decision.run_id == run.id).order_by(Decision.created_at.desc()).limit(5)
+        ).all()
+        latest_snapshot = self.session.scalar(
+            select(RoleSnapshot)
+            .where(RoleSnapshot.run_id == run.id)
+            .order_by(RoleSnapshot.created_at.desc(), RoleSnapshot.id.desc())
+        )
+        recent_events = self.session.scalars(
+            select(Event).where(Event.run_id == run.id).order_by(Event.created_at.desc()).limit(6)
+        ).all()
+        memory_hits = self.second_brain.search(run.initial_prompt, limit=3)
+
+        payload = {
+            "schema_name": "context_pack",
+            "schema_version": "phase03.v1",
+            "contract_version": "1.0",
+            "type": "task",
+            "role": role,
+            "output_contract": output_contract,
+            "global_goal": run.global_goal,
+            "initial_prompt": run.initial_prompt,
+            "goal": {
+                "id": goal.id,
+                "title": goal.title,
+                "description": goal.description,
+                "status": goal.status.value,
+                "validation_criteria": goal.validation_criteria,
+                "blockers": goal.blockers,
+            },
+            "decisions_validated": [
+                {
+                    "id": decision.id,
+                    "title": decision.title,
+                    "status": decision.status.value,
+                    "decision_type": decision.decision_type.value,
+                    "payload": decision.payload,
+                }
+                for decision in recent_decisions
+                if decision.status.value == "validated"
+            ],
+            "decisions_proposed": [
+                {
+                    "id": decision.id,
+                    "title": decision.title,
+                    "status": decision.status.value,
+                    "decision_type": decision.decision_type.value,
+                    "payload": decision.payload,
+                }
+                for decision in recent_decisions
+                if decision.status.value == "proposed"
+            ],
+            "rollup_reports": [work_session.rollup_report for work_session in reversed(recent_rollups)],
+            "role_snapshot": latest_snapshot.content if latest_snapshot else None,
+            "constraints": [
+                "Prisma is canonical.",
+                "SQLAlchemy mirrors Prisma.",
+                "LangGraph stays central.",
+                "Goal Engine owns goal transitions.",
+                "Model Router is the only OpenRouter path.",
+                "LocalSandboxProvider stays active.",
+                "Second Brain runtime is local to the project.",
+            ],
+            "recent_events": [
+                {
+                    "event_type": event.event_type.value,
+                    "summary": event.summary,
+                    "payload": event.payload,
+                }
+                for event in reversed(recent_events)
+            ],
+            "memory_hits": memory_hits,
+        }
+        input_sources = [
+            f"run:{run.id}",
+            f"goal:{goal.id}",
+            *[f"decision:{decision.id}" for decision in recent_decisions],
+            *[f"work_session:{work_session.id}" for work_session in recent_rollups],
+            *(["role_snapshot:latest"] if latest_snapshot else []),
+            *[f"memory:{item['title']}" for item in memory_hits],
+        ]
+        return self._persist_pack(
+            run_id=run.id,
+            goal_id=goal.id,
+            agent_id=agent_id,
+            context_type=ContextPackType.TASK,
+            input_sources=input_sources,
+            payload=payload,
+        )
+
+    def build_continuation_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        role: str,
+        output_contract: str,
+        previous_work_session: WorkSession,
+    ) -> ContextPack:
+        payload = {
+            "schema_name": "context_pack",
+            "schema_version": "phase03.v1",
+            "contract_version": "1.0",
+            "type": "continuation",
+            "role": role,
+            "output_contract": output_contract,
+            "resume_goal": goal.title,
+            "previous_work_session": {
+                "id": previous_work_session.id,
+                "session_type": previous_work_session.session_type,
+                "summary": previous_work_session.summary,
+                "rollup_report": previous_work_session.rollup_report,
+            },
+            "decisions_since": [
+                {
+                    "id": decision.id,
+                    "title": decision.title,
+                    "status": decision.status.value,
+                    "payload": decision.payload,
+                }
+                for decision in self.session.scalars(
+                    select(Decision).where(Decision.run_id == run.id).order_by(Decision.created_at.desc()).limit(5)
+                ).all()
+            ],
+            "new_blockers": goal.blockers,
+            "obsolete_context_to_ignore": [],
+        }
+        return self._persist_pack(
+            run_id=run.id,
+            goal_id=goal.id,
+            agent_id=agent_id,
+            context_type=ContextPackType.CONTINUATION,
+            input_sources=[f"work_session:{previous_work_session.id}", f"goal:{goal.id}", f"run:{run.id}"],
+            payload=payload,
+        )
+
+    def build_supervisor_review_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        role: str,
+        product_rollup: dict[str, Any] | None,
+        cto_rollup: dict[str, Any] | None,
+        subagent_reports: list[dict[str, Any]],
+        proposed_decisions: list[Decision],
+    ) -> ContextPack:
+        payload = {
+            "schema_name": "context_pack",
+            "schema_version": "phase03.v1",
+            "contract_version": "1.0",
+            "type": "supervisor_review",
+            "role": role,
+            "goal": {
+                "id": goal.id,
+                "title": goal.title,
+                "description": goal.description,
+            },
+            "product_rollup": product_rollup,
+            "cto_rollup": cto_rollup,
+            "subagent_reports": subagent_reports,
+            "decisions_proposed": [
+                {
+                    "id": decision.id,
+                    "title": decision.title,
+                    "decision_type": decision.decision_type.value,
+                    "payload": decision.payload,
+                }
+                for decision in proposed_decisions
+            ],
+            "risks": self._merge_list_values(product_rollup, cto_rollup, key="risks"),
+            "contradiction_candidates": [],
+            "open_questions": self._merge_list_values(product_rollup, cto_rollup, key="open_questions"),
+            "second_brain_candidates": self._merge_list_values(product_rollup, cto_rollup, key="second_brain_candidates"),
+        }
+        input_sources = [
+            f"goal:{goal.id}",
+            *(["rollup:product"] if product_rollup else []),
+            *(["rollup:cto"] if cto_rollup else []),
+            *[f"decision:{decision.id}" for decision in proposed_decisions],
+        ]
+        return self._persist_pack(
+            run_id=run.id,
+            goal_id=goal.id,
+            agent_id=agent_id,
+            context_type=ContextPackType.SUPERVISOR_REVIEW,
+            input_sources=input_sources,
+            payload=payload,
+        )
+
+    def _persist_pack(
+        self,
+        *,
+        run_id: str,
+        goal_id: str,
+        agent_id: str,
+        context_type: ContextPackType,
+        input_sources: list[str],
+        payload: dict[str, Any],
+    ) -> ContextPack:
+        content = _serialize_payload(payload)
+        pack = ContextPack(
+            run_id=run_id,
+            goal_id=goal_id,
+            agent_id=agent_id,
+            context_type=context_type,
+            input_sources=input_sources,
+            content=content,
+            token_estimate=max(1, len(content) // 4),
+            created_by="context_broker.phase03",
+        )
+        self.session.add(pack)
+        self.session.flush()
+        self.event_store.append_event(
+            run_id=run_id,
+            source_type="context_pack",
+            source_id=pack.id,
+            event_type=EventType.CONTEXT_PACK_CREATED,
+            summary=f"{context_type.value} context pack created.",
+            payload={
+                "context_pack_id": pack.id,
+                "context_type": context_type.value,
+                "input_sources": input_sources,
+                "token_estimate": pack.token_estimate,
+            },
+        )
+        return pack
+
+    def _merge_list_values(self, *reports: dict[str, Any] | None, key: str) -> list[Any]:
+        values: list[Any] = []
+        for report in reports:
+            if not report:
+                continue
+            current = report.get(key)
+            if isinstance(current, list):
+                values.extend(current)
+        return values

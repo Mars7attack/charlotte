@@ -35,10 +35,17 @@ EXPECTED_SCHEMA: dict[str, set[str]] = {
         "id",
         "run_id",
         "agent_id",
+        "work_session_id",
+        "context_pack_id",
         "status",
         "started_at",
         "completed_at",
         "summary",
+        "output_contract",
+        "output_payload",
+        "validation_status",
+        "validation_errors",
+        "repair_attempts",
         "created_at",
         "updated_at",
     },
@@ -205,6 +212,9 @@ EXPECTED_SCHEMA: dict[str, set[str]] = {
         "goal_id",
         "title",
         "status",
+        "session_type",
+        "domain",
+        "input_context_pack_id",
         "summary",
         "started_at",
         "ended_at",
@@ -216,6 +226,8 @@ EXPECTED_SCHEMA: dict[str, set[str]] = {
         "run_id",
         "workflow_action_id",
         "goal_id",
+        "source_agent_session_id",
+        "source_work_session_id",
         "title",
         "description",
         "status",
@@ -270,6 +282,7 @@ EXPECTED_SCHEMA: dict[str, set[str]] = {
 EXPECTED_ENUMS: dict[str, set[str]] = {
     "RunStatus": {"created", "running", "completed", "failed"},
     "AgentSessionStatus": {"pending", "running", "completed", "failed"},
+    "ValidationStatus": {"valid", "invalid"},
     "GoalStatus": {
         "not_started",
         "in_progress",
@@ -285,6 +298,7 @@ EXPECTED_ENUMS: dict[str, set[str]] = {
     "GoalPriority": {"required", "recommended", "optional", "experimental"},
     "EventType": {
         "run_created",
+        "agent_registry_loaded",
         "goal_created",
         "goal_child_created",
         "run_started",
@@ -293,10 +307,15 @@ EXPECTED_ENUMS: dict[str, set[str]] = {
         "context_pack_created",
         "model_routed",
         "agent_started",
+        "agent_session_started",
         "model_call_started",
         "model_call_completed",
         "model_call_failed",
         "agent_completed",
+        "agent_session_completed",
+        "agent_session_failed",
+        "agent_output_validated",
+        "agent_output_validation_failed",
         "sandbox_session_started",
         "capability_grant_created",
         "sandbox_command_executed",
@@ -312,7 +331,12 @@ EXPECTED_ENUMS: dict[str, set[str]] = {
         "workflow_action_skipped",
         "work_session_started",
         "work_session_completed",
+        "domain_work_session_started",
+        "domain_work_session_completed",
         "decision_proposed",
+        "subagent_report_created",
+        "supervisor_rollup_created",
+        "review_report_created",
         "role_snapshot_created",
         "tool_called",
         "control_loop_completed",
@@ -321,7 +345,7 @@ EXPECTED_ENUMS: dict[str, set[str]] = {
         "run_completed",
         "run_failed",
     },
-    "ContextPackType": {"task", "memory"},
+    "ContextPackType": {"task", "continuation", "supervisor_review", "memory"},
     "ModelCallStatus": {"pending", "completed", "failed"},
     "SandboxSessionStatus": {"created", "running", "completed", "failed"},
     "SandboxCommandStatus": {"completed", "failed"},
@@ -363,7 +387,13 @@ EXPECTED_ENUMS: dict[str, set[str]] = {
         "context",
         "second_brain",
     },
-    "RoleSnapshotRole": {"project_director", "control_plane"},
+    "RoleSnapshotRole": {
+        "project_director",
+        "product_supervisor",
+        "cto_supervisor",
+        "review_supervisor",
+        "control_plane",
+    },
     "ToolCallStatus": {"running", "completed", "failed"},
     "GraphCheckpointStatus": {"entered", "completed", "failed"},
 }
@@ -440,15 +470,23 @@ def diff_sqlalchemy_metadata_against_database(
 
             expected_length, expected_precision, expected_scale = _type_shape(column.type, engine=engine)
             actual_length, actual_precision, actual_scale = _type_shape(database_column["type"], engine=None)
-            if expected_length is not None and expected_length != actual_length:
+            is_enum_type = expected_type == "enum" or actual_type == "enum"
+            if is_enum_type:
+                expected_enum_name = _enum_type_name(column.type)
+                actual_enum_name = _enum_type_name(database_column["type"])
+                if expected_enum_name and actual_enum_name and expected_enum_name != actual_enum_name:
+                    failures.append(
+                        f"Enum type drift on {table_name}.{column.name}: SQLAlchemy={expected_enum_name}, PostgreSQL={actual_enum_name}"
+                    )
+            if not is_enum_type and expected_length is not None and expected_length != actual_length:
                 failures.append(
                     f"Length drift on {table_name}.{column.name}: SQLAlchemy={expected_length}, PostgreSQL={actual_length}"
                 )
-            if expected_precision is not None and expected_precision != actual_precision:
+            if not is_enum_type and expected_precision is not None and expected_precision != actual_precision:
                 failures.append(
                     f"Precision drift on {table_name}.{column.name}: SQLAlchemy={expected_precision}, PostgreSQL={actual_precision}"
                 )
-            if expected_scale is not None and expected_scale != actual_scale:
+            if not is_enum_type and expected_scale is not None and expected_scale != actual_scale:
                 failures.append(
                     f"Scale drift on {table_name}.{column.name}: SQLAlchemy={expected_scale}, PostgreSQL={actual_scale}"
                 )
@@ -531,6 +569,7 @@ def _canonical_type_name(column_type: Any, *, engine: Engine | None) -> str:
         raw_name = engine.dialect.type_compiler.process(column_type).upper()
     else:
         raw_name = type(column_type).__name__.upper()
+    raw_name = raw_name.strip('"')
     if "UUID" in raw_name:
         return "uuid"
     if raw_name in {name.upper() for name in EXPECTED_ENUMS}:
@@ -563,6 +602,10 @@ def _type_shape(column_type: Any, *, engine: Engine | None) -> tuple[int | None,
         getattr(type_obj, "precision", None),
         getattr(type_obj, "scale", None),
     )
+
+
+def _enum_type_name(column_type: Any) -> str | None:
+    return getattr(column_type, "name", None)
 
 
 def _metadata_unique_constraints(table: Table) -> set[tuple[str, ...]]:

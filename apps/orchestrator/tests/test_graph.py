@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import select
 
 from charlotte.config.settings import get_settings
@@ -20,9 +22,146 @@ from charlotte.workers.jobs import _invoke_run_graph
 
 
 def fake_chat_completion(self, **_: object) -> ChatCompletionResult:
+    messages = _.get("messages") or []
+    system_prompt = str(messages[0]["content"]) if messages else ""
+    content: str
+    if "Product Scope Agent" in system_prompt:
+        content = json.dumps(
+            {
+                "schema_name": "subagent_report",
+                "schema_version": "1.0",
+                "contract_version": "1.0",
+                "agent": "product_scope_agent",
+                "task": "Scope the user problem and MVP boundary.",
+                "summary": "Students need a focused revision workflow with explicit MVP boundaries.",
+                "findings": [
+                    {
+                        "title": "Primary user",
+                        "detail": "A solo student wants a lightweight study assistant built from existing course notes.",
+                        "confidence": 0.82,
+                        "evidence": ["initial brief"],
+                    }
+                ],
+                "recommendations": ["Start with flashcards, quizzes, and a revision calendar."],
+                "decisions_proposed": [],
+                "risks": ["Scope could drift toward a full LMS."],
+                "blockers": [],
+                "artifacts_created": [],
+                "evidence": ["initial prompt"],
+                "second_brain_candidates": [],
+            }
+        )
+    elif "CTO Architecture Agent" in system_prompt:
+        content = json.dumps(
+            {
+                "schema_name": "subagent_report",
+                "schema_version": "1.0",
+                "contract_version": "1.0",
+                "agent": "cto_architecture_agent",
+                "task": "Compare delivery options and technical constraints.",
+                "summary": "A pragmatic web stack with asynchronous generation is feasible for the initial MVP.",
+                "findings": [
+                    {
+                        "title": "Core architecture",
+                        "detail": "A web app with asynchronous content generation keeps the first release tractable.",
+                        "confidence": 0.8,
+                        "evidence": ["initial brief"],
+                    }
+                ],
+                "recommendations": ["Keep ingestion narrow and defer advanced collaboration."],
+                "decisions_proposed": [],
+                "risks": ["LLM cost and latency can degrade user feedback loops."],
+                "blockers": [],
+                "artifacts_created": [],
+                "evidence": ["initial prompt"],
+                "second_brain_candidates": [],
+            }
+        )
+    elif "Product Supervisor" in system_prompt:
+        content = json.dumps(
+            {
+                "schema_name": "supervisor_rollup_report",
+                "schema_version": "1.0",
+                "contract_version": "1.0",
+                "supervisor": "product_supervisor",
+                "phase": "phase03",
+                "subagents_used": ["product_scope_agent"],
+                "synthesis": "The product MVP should help students convert notes into flashcards, quizzes, and a revision plan.",
+                "validated_findings": [
+                    {
+                        "title": "MVP scope",
+                        "detail": "The first release should stay centered on note ingestion, study assets, and planning.",
+                        "confidence": 0.84,
+                        "evidence": ["product subagent"],
+                    }
+                ],
+                "decisions_proposed": [],
+                "decisions_to_arbitrate": [],
+                "risks": ["Users may expect OCR or PDF parsing immediately."],
+                "blockers": [],
+                "open_questions": ["How much import fidelity is needed for the first release?"],
+                "artifacts_created": [],
+                "second_brain_candidates": [],
+                "recommended_next_action": "review_task",
+            }
+        )
+    elif "CTO Supervisor" in system_prompt:
+        content = json.dumps(
+            {
+                "schema_name": "supervisor_rollup_report",
+                "schema_version": "1.0",
+                "contract_version": "1.0",
+                "supervisor": "cto_supervisor",
+                "phase": "phase03",
+                "subagents_used": ["cto_architecture_agent"],
+                "synthesis": "A web MVP backed by asynchronous content generation and observable jobs is feasible.",
+                "validated_findings": [
+                    {
+                        "title": "Architecture",
+                        "detail": "Keep ingestion, generation, and study plan assembly observable and bounded.",
+                        "confidence": 0.81,
+                        "evidence": ["cto subagent"],
+                    }
+                ],
+                "decisions_proposed": [],
+                "decisions_to_arbitrate": [],
+                "risks": ["Generation latency could feel long without progress feedback."],
+                "blockers": [],
+                "open_questions": ["Should the MVP support only pasted text before file imports?"],
+                "artifacts_created": [],
+                "second_brain_candidates": [],
+                "recommended_next_action": "review_task",
+            }
+        )
+    elif "Review Supervisor" in system_prompt:
+        content = json.dumps(
+            {
+                "schema_name": "review_report",
+                "schema_version": "1.0",
+                "contract_version": "1.0",
+                "contradictions": [],
+                "risks": ["Import complexity may exceed the MVP timeline."],
+                "missing_elements": [],
+                "overall_signal": "risk",
+                "rationale": "The product and technical rollups are aligned, but file import scope should stay constrained.",
+                "recommended_iterations": ["Confirm the MVP import boundary before implementation."],
+                "final_recommendation": "Proceed after confirming the ingestion boundary.",
+            }
+        )
+    else:
+        content = (
+            "Summary\n\n"
+            "A focused study assistant can ship with a clear Product and CTO split.\n\n"
+            "Candidate Sub-goals\n"
+            "- Product discovery scope for the requested product\n"
+            "- CTO architecture feasibility for the requested product\n"
+            "- Cross-functional delivery risk review\n\n"
+            "Risk\n"
+            "- The scope could expand beyond a first MVP."
+        )
     return ChatCompletionResult(
         model="openai/gpt-4.1-mini",
-        content="Summary\n\nCandidate Sub-goals\n- Define the learner workflow\n- Resolve architecture edge cases\n- Keep a backlog of optional polish\n\nRisk\n- Main risk",
+        content=content,
         input_tokens=100,
         output_tokens=40,
         latency_ms=200,
@@ -104,13 +243,19 @@ def test_goal_control_plane_graph_persists_control_plane_chain(db_session, monke
 
     assert run.status == RunStatus.COMPLETED
     assert len(run.goals) >= 3
-    assert len(run.triggers) >= 3
-    assert len(run.workflow_actions) >= 3
-    assert len(run.work_sessions) >= 1
-    assert len(run.decisions) >= 1
-    assert len(run.role_snapshots) >= 2
+    assert len(run.triggers) >= 2
+    assert len(run.workflow_actions) >= 2
+    assert len(run.work_sessions) >= 2
+    assert len(run.decisions) >= 2
+    assert len(run.role_snapshots) >= 5
+    assert {work_session.domain for work_session in run.work_sessions} >= {"product", "cto"}
+    assert all(agent_session.output_contract for agent_session in run.agent_sessions if agent_session.work_session_id)
+    assert any(agent_session.output_contract == "review_report" for agent_session in run.agent_sessions)
     event_types = [event.event_type.value for event in run.events]
     assert "decision_proposed" in event_types
+    assert "supervisor_rollup_created" in event_types
+    assert "agent_output_validated" in event_types
+    assert "review_report_created" in event_types
     assert "control_loop_completed" in event_types or "control_loop_paused" in event_types
 
 
@@ -168,10 +313,23 @@ def test_goal_control_plane_graph_keeps_run_running_when_paused(db_session, monk
 
 def test_continue_run_resumes_from_checkpoint_without_replaying_llm(db_session, monkeypatch) -> None:
     settings = get_settings()
-    call_count = {"value": 0}
+    seen_roles: list[str] = []
 
     def counting_chat_completion(self, **_: object) -> ChatCompletionResult:
-        call_count["value"] += 1
+        messages = _.get("messages") or []
+        system_prompt = str(messages[0]["content"]) if messages else ""
+        if "Product Scope Agent" in system_prompt:
+            seen_roles.append("product_scope_agent")
+        elif "Product Supervisor" in system_prompt:
+            seen_roles.append("product_supervisor")
+        elif "CTO Architecture Agent" in system_prompt:
+            seen_roles.append("cto_architecture_agent")
+        elif "CTO Supervisor" in system_prompt:
+            seen_roles.append("cto_supervisor")
+        elif "Review Supervisor" in system_prompt:
+            seen_roles.append("review_supervisor")
+        else:
+            seen_roles.append("project_director")
         return fake_chat_completion(self, **_)
 
     monkeypatch.setattr("charlotte.llm.openrouter.OpenRouterClient.chat_completion", counting_chat_completion)
@@ -224,7 +382,7 @@ def test_continue_run_resumes_from_checkpoint_without_replaying_llm(db_session, 
 
     assert run.status == RunStatus.RUNNING
     assert run.stop_reason == "iteration_limit_reached"
-    assert call_count["value"] == 1
+    assert seen_roles.count("project_director") == 1
 
     latest_checkpoint = db_session.scalar(
         select(GraphCheckpoint)
@@ -241,5 +399,6 @@ def test_continue_run_resumes_from_checkpoint_without_replaying_llm(db_session, 
 
     assert run.status == RunStatus.COMPLETED
     assert run.stop_reason == "actions_drained"
-    assert call_count["value"] == 1
-    assert len(run.workflow_actions) >= 3
+    assert seen_roles.count("project_director") == 1
+    assert {"product_supervisor", "cto_supervisor"}.issubset(set(seen_roles))
+    assert len(run.workflow_actions) >= 2

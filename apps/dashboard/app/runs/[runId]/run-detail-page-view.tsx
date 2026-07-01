@@ -1,5 +1,7 @@
 import Link from "next/link";
 import {
+  Agent,
+  AgentSession,
   CapabilityGrant,
   ContextPack,
   Decision,
@@ -29,11 +31,17 @@ type SandboxWithCommands = SandboxSession & {
   commands: SandboxCommand[];
 };
 
+type AgentSessionWithRelations = AgentSession & {
+  agent: Agent | null;
+  modelCalls: ModelCall[];
+};
+
 type RunDetail = Run & {
   goals: Goal[];
   events: Event[];
   contextPacks: ContextPack[];
   modelCalls: ModelCall[];
+  agentSessions: AgentSessionWithRelations[];
   sandboxSessions: SandboxWithCommands[];
   capabilityGrants: CapabilityGrant[];
   knowledgeAtoms: KnowledgeAtom[];
@@ -62,6 +70,7 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
   );
   const latestSandbox = run.sandboxSessions.at(-1);
   const latestUpdate = run.secondBrainUpdates.at(-1);
+  const reportCount = run.agentSessions.filter((session) => session.outputPayload).length + run.workSessions.filter((session) => session.rollupReport).length;
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-8 px-6 py-10 lg:px-10">
@@ -108,14 +117,42 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               >
                 Timeline
               </Link>
+              <Link
+                href={`/runs/${run.id}/agents`}
+                className="rounded-full border border-emerald-300/30 px-4 py-2 text-sm font-medium text-emerald-100"
+              >
+                Agents
+              </Link>
+              <Link
+                href={`/runs/${run.id}/sessions`}
+                className="rounded-full border border-teal-300/30 px-4 py-2 text-sm font-medium text-teal-100"
+              >
+                Sessions
+              </Link>
+              <Link
+                href={`/runs/${run.id}/reports`}
+                className="rounded-full border border-rose-300/30 px-4 py-2 text-sm font-medium text-rose-100"
+              >
+                Reports
+              </Link>
             </div>
           </div>
 
-          <div className="grid min-w-full gap-4 sm:grid-cols-2 lg:min-w-[420px] lg:grid-cols-2">
+          <div className="grid min-w-full gap-4 sm:grid-cols-2 lg:min-w-[520px] lg:grid-cols-2">
             <MetricCard label="Goals" value={formatInteger(run.goals.length)} />
             <MetricCard label="Triggers" value={formatInteger(run.triggers.length)} />
             <MetricCard label="Actions" value={formatInteger(run.workflowActions.length)} />
             <MetricCard label="Decisions" value={formatInteger(run.decisions.length)} />
+            <MetricCard
+              label="Agent Sessions"
+              value={formatInteger(run.agentSessions.length)}
+              hint={`${formatInteger(run.agentSessions.filter((session) => session.validationStatus === "INVALID").length)} invalid`}
+            />
+            <MetricCard
+              label="Reports"
+              value={formatInteger(reportCount)}
+              hint={`${formatInteger(run.workSessions.length)} work sessions`}
+            />
             <MetricCard
               label="Tokens"
               value={formatInteger(totalInputTokens + totalOutputTokens)}

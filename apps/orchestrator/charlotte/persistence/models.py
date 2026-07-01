@@ -23,7 +23,11 @@ UUIDColumn = Uuid(as_uuid=False)
 
 
 def enum_type(enum_cls: type[Enum]) -> SAEnum:
-    return SAEnum(enum_cls, values_callable=lambda values: [item.value for item in values])
+    return SAEnum(
+        enum_cls,
+        name=enum_cls.__name__,
+        values_callable=lambda values: [item.value for item in values],
+    )
 
 
 class RunStatus(str, Enum):
@@ -38,6 +42,11 @@ class AgentSessionStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class ValidationStatus(str, Enum):
+    VALID = "valid"
+    INVALID = "invalid"
 
 
 class GoalStatus(str, Enum):
@@ -62,6 +71,7 @@ class GoalPriority(str, Enum):
 
 class EventType(str, Enum):
     RUN_CREATED = "run_created"
+    AGENT_REGISTRY_LOADED = "agent_registry_loaded"
     GOAL_CREATED = "goal_created"
     GOAL_CHILD_CREATED = "goal_child_created"
     RUN_STARTED = "run_started"
@@ -70,10 +80,15 @@ class EventType(str, Enum):
     CONTEXT_PACK_CREATED = "context_pack_created"
     MODEL_ROUTED = "model_routed"
     AGENT_STARTED = "agent_started"
+    AGENT_SESSION_STARTED = "agent_session_started"
     MODEL_CALL_STARTED = "model_call_started"
     MODEL_CALL_COMPLETED = "model_call_completed"
     MODEL_CALL_FAILED = "model_call_failed"
     AGENT_COMPLETED = "agent_completed"
+    AGENT_SESSION_COMPLETED = "agent_session_completed"
+    AGENT_SESSION_FAILED = "agent_session_failed"
+    AGENT_OUTPUT_VALIDATED = "agent_output_validated"
+    AGENT_OUTPUT_VALIDATION_FAILED = "agent_output_validation_failed"
     SANDBOX_SESSION_STARTED = "sandbox_session_started"
     CAPABILITY_GRANT_CREATED = "capability_grant_created"
     SANDBOX_COMMAND_EXECUTED = "sandbox_command_executed"
@@ -89,7 +104,12 @@ class EventType(str, Enum):
     WORKFLOW_ACTION_SKIPPED = "workflow_action_skipped"
     WORK_SESSION_STARTED = "work_session_started"
     WORK_SESSION_COMPLETED = "work_session_completed"
+    DOMAIN_WORK_SESSION_STARTED = "domain_work_session_started"
+    DOMAIN_WORK_SESSION_COMPLETED = "domain_work_session_completed"
     DECISION_PROPOSED = "decision_proposed"
+    SUBAGENT_REPORT_CREATED = "subagent_report_created"
+    SUPERVISOR_ROLLUP_CREATED = "supervisor_rollup_created"
+    REVIEW_REPORT_CREATED = "review_report_created"
     ROLE_SNAPSHOT_CREATED = "role_snapshot_created"
     TOOL_CALLED = "tool_called"
     CONTROL_LOOP_COMPLETED = "control_loop_completed"
@@ -101,6 +121,8 @@ class EventType(str, Enum):
 
 class ContextPackType(str, Enum):
     TASK = "task"
+    CONTINUATION = "continuation"
+    SUPERVISOR_REVIEW = "supervisor_review"
     MEMORY = "memory"
 
 
@@ -216,6 +238,9 @@ class DecisionType(str, Enum):
 
 class RoleSnapshotRole(str, Enum):
     PROJECT_DIRECTOR = "project_director"
+    PRODUCT_SUPERVISOR = "product_supervisor"
+    CTO_SUPERVISOR = "cto_supervisor"
+    REVIEW_SUPERVISOR = "review_supervisor"
     CONTROL_PLANE = "control_plane"
 
 
@@ -292,23 +317,45 @@ class Agent(Base):
 
 class AgentSession(Base):
     __tablename__ = "agent_sessions"
+    __table_args__ = (
+        Index("ix_agent_sessions_run_id_agent_id_created_at", "run_id", "agent_id", "created_at"),
+        Index("ix_agent_sessions_work_session_id", "work_session_id"),
+        Index("ix_agent_sessions_output_contract", "output_contract"),
+        Index("ix_agent_sessions_validation_status", "validation_status"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
     agent_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("agents.id"))
+    work_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("work_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    context_pack_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("context_packs.id", ondelete="SET NULL"), nullable=True
+    )
     status: Mapped[AgentSessionStatus] = mapped_column(enum_type(AgentSessionStatus))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_contract: Mapped[str | None] = mapped_column(Text, nullable=True)
+    output_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    validation_status: Mapped[ValidationStatus | None] = mapped_column(
+        enum_type(ValidationStatus), nullable=True
+    )
+    validation_errors: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    repair_attempts: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
     run: Mapped[Run] = relationship(back_populates="agent_sessions")
     agent: Mapped[Agent] = relationship(back_populates="sessions")
+    work_session: Mapped["WorkSession | None"] = relationship(back_populates="agent_sessions")
+    context_pack: Mapped["ContextPack | None"] = relationship(back_populates="agent_sessions")
     model_calls: Mapped[list["ModelCall"]] = relationship(back_populates="agent_session")
     sandboxes: Mapped[list["SandboxSession"]] = relationship(back_populates="agent_session")
     grants: Mapped[list["CapabilityGrant"]] = relationship(back_populates="agent_session")
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="agent_session")
+    proposed_decisions: Mapped[list["Decision"]] = relationship(back_populates="source_agent_session")
 
 
 class Goal(Base):
@@ -403,6 +450,8 @@ class ContextPack(Base):
     run: Mapped[Run] = relationship(back_populates="context_packs")
     agent: Mapped[Agent | None] = relationship(back_populates="context_packs")
     goal: Mapped[Goal] = relationship(back_populates="context_packs")
+    input_to_work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="input_context_pack")
+    agent_sessions: Mapped[list[AgentSession]] = relationship(back_populates="context_pack")
 
 
 class ModelCall(Base):
@@ -606,7 +655,11 @@ class WorkflowAction(Base):
 
 class WorkSession(Base):
     __tablename__ = "work_sessions"
-    __table_args__ = (Index("ix_work_sessions_run_id_status_created_at", "run_id", "status", "created_at"),)
+    __table_args__ = (
+        UniqueConstraint("workflow_action_id", "session_type", name="uq_work_sessions_action_session_type"),
+        Index("ix_work_sessions_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_work_sessions_run_id_domain_session_type", "run_id", "domain", "session_type"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
@@ -617,6 +670,11 @@ class WorkSession(Base):
     goal_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("goals.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(Text)
     status: Mapped[WorkSessionStatus] = mapped_column(enum_type(WorkSessionStatus))
+    session_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    domain: Mapped[str | None] = mapped_column(Text, nullable=True)
+    input_context_pack_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("context_packs.id", ondelete="SET NULL"), nullable=True
+    )
     summary: Mapped[str] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -627,11 +685,18 @@ class WorkSession(Base):
     workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="work_sessions")
     owner_agent: Mapped[Agent] = relationship(back_populates="owned_work_sessions")
     goal: Mapped[Goal] = relationship(back_populates="work_sessions")
+    input_context_pack: Mapped[ContextPack | None] = relationship(back_populates="input_to_work_sessions")
+    agent_sessions: Mapped[list[AgentSession]] = relationship(back_populates="work_session")
+    proposed_decisions: Mapped[list["Decision"]] = relationship(back_populates="source_work_session")
 
 
 class Decision(Base):
     __tablename__ = "decisions"
-    __table_args__ = (Index("ix_decisions_run_id_status_created_at", "run_id", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_decisions_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_decisions_source_agent_session_id", "source_agent_session_id"),
+        Index("ix_decisions_source_work_session_id", "source_work_session_id"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
@@ -639,6 +704,12 @@ class Decision(Base):
         UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
     )
     goal_id: Mapped[str | None] = mapped_column(UUIDColumn, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True)
+    source_agent_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("agent_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    source_work_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("work_sessions.id", ondelete="SET NULL"), nullable=True
+    )
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[DecisionStatus] = mapped_column(enum_type(DecisionStatus))
@@ -656,6 +727,8 @@ class Decision(Base):
     run: Mapped[Run] = relationship(back_populates="decisions")
     workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="decisions")
     goal: Mapped[Goal | None] = relationship(back_populates="decisions")
+    source_agent_session: Mapped[AgentSession | None] = relationship(back_populates="proposed_decisions")
+    source_work_session: Mapped[WorkSession | None] = relationship(back_populates="proposed_decisions")
     owner_agent: Mapped[Agent] = relationship(back_populates="owned_decisions")
     supersedes_decision: Mapped["Decision | None"] = relationship(
         remote_side=lambda: [Decision.id],

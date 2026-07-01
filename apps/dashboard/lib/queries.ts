@@ -16,6 +16,89 @@ export async function listRuns() {
   });
 }
 
+export async function getRunAgents(runId: string) {
+  return prisma.agent.findMany({
+    where: {
+      isActive: true,
+    },
+    orderBy: {
+      slug: "asc",
+    },
+    include: {
+      sessions: {
+        where: {
+          runId,
+        },
+        orderBy: {
+          createdAt: "asc",
+        },
+        include: {
+          modelCalls: true,
+        },
+      },
+    },
+  });
+}
+
+export async function getRunAgentSessions(runId: string) {
+  return prisma.agentSession.findMany({
+    where: {
+      runId,
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+    include: {
+      agent: true,
+      modelCalls: true,
+    },
+  });
+}
+
+export async function getRunReports(runId: string) {
+  const [agentSessions, workSessions, decisions] = await Promise.all([
+    prisma.agentSession.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+      include: {
+        agent: true,
+      },
+    }),
+    prisma.workSession.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+      include: {
+        ownerAgent: true,
+      },
+    }),
+    prisma.decision.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+      include: {
+        ownerAgent: true,
+      },
+    }),
+  ]);
+
+  return {
+    agentSessions,
+    workSessions,
+    decisions,
+  };
+}
+
 export async function getRunDetail(runId: string) {
   return prisma.run.findUnique({
     where: {
@@ -40,6 +123,19 @@ export async function getRunDetail(runId: string) {
       modelCalls: {
         orderBy: {
           createdAt: "asc",
+        },
+      },
+      agentSessions: {
+        orderBy: {
+          createdAt: "asc",
+        },
+        include: {
+          agent: true,
+          modelCalls: {
+            orderBy: {
+              createdAt: "asc",
+            },
+          },
         },
       },
       sandboxSessions: {
@@ -73,10 +169,16 @@ export async function getRunDetail(runId: string) {
         orderBy: {
           createdAt: "asc",
         },
+        include: {
+          ownerAgent: true,
+        },
       },
       decisions: {
         orderBy: {
           createdAt: "asc",
+        },
+        include: {
+          ownerAgent: true,
         },
       },
       roleSnapshots: {

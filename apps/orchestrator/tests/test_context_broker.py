@@ -40,5 +40,5 @@ def test_context_broker_builds_task_pack(db_session) -> None:
     db_session.commit()
 
     assert pack.context_type.value == "task"
-    assert "Initial prompt" in pack.content
+    assert '"initial_prompt"' in pack.content
     assert run.events[-1].event_type.value == "context_pack_created"

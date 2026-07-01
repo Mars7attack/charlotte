@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from charlotte.agents.registry import AgentRegistry
 from charlotte.agents.project_director import (
     PROJECT_DIRECTOR_SLUG,
     ProjectDirectorAgent,
@@ -21,6 +22,7 @@ from charlotte.llm.model_router import ModelRouter
 from charlotte.llm.openrouter import OpenRouterClient, OpenRouterProviderError
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
+    Agent,
     AgentSession,
     AgentSessionStatus,
     CapabilityGrant,
@@ -48,6 +50,7 @@ from charlotte.persistence.repositories import DecisionRepository, GoalRepositor
 from charlotte.sandbox.manager import SandboxManager
 from charlotte.second_brain.atoms import build_run_candidate
 from charlotte.second_brain.store import SecondBrainStore
+from charlotte.work_sessions.domain_sessions import DomainSessionService
 
 
 def now_utc() -> datetime:
@@ -67,6 +70,11 @@ class BaseRunNodes:
             settings=settings,
             event_store=self.event_store,
             client=OpenRouterClient(settings),
+        )
+        self.agent_registry = AgentRegistry(
+            session=session,
+            settings=settings,
+            event_store=self.event_store,
         )
         self.project_director = ProjectDirectorAgent(settings=settings, model_router=self.model_router)
         self.sandbox_manager = SandboxManager(settings)
@@ -95,12 +103,25 @@ class BaseRunNodes:
             event_store=self.event_store,
             goal_engine=self.goal_engine,
             goal_repository=self.goal_repository,
+            settings=settings,
+            registry=self.agent_registry,
+            model_router=self.model_router,
+            context_broker=self.context_broker,
         )
         self.role_snapshot_repository = RoleSnapshotRepository(session)
         self.decision_repository = DecisionRepository(session)
+        self.domain_sessions = DomainSessionService(
+            session=session,
+            settings=settings,
+            event_store=self.event_store,
+            registry=self.agent_registry,
+            model_router=self.model_router,
+            context_builder=self.context_broker.builder,
+        )
 
     def load_run_common(self, state: RunGraphState, *, graph_name: str) -> RunGraphState:
         run = self._require_run(state["run_id"])
+        self.agent_registry.load_and_sync(run_id=run.id)
         agent = ensure_project_director_agent(self.session, self.settings)
         self.second_brain.boot()
 
@@ -122,8 +143,22 @@ class BaseRunNodes:
             "events_written": ["run_started"],
         }
 
-    def create_context_pack_for_goal(self, *, run: Run, goal: Goal, agent_id: str) -> str:
-        pack = self.context_broker.build_task_context_pack(run=run, goal=goal, agent_id=agent_id)
+    def create_context_pack_for_goal(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        role: str = PROJECT_DIRECTOR_SLUG,
+        output_contract: str = "project_director_brief",
+    ) -> str:
+        pack = self.context_broker.build_task_context_pack(
+            run=run,
+            goal=goal,
+            agent_id=agent_id,
+            role=role,
+            output_contract=output_contract,
+        )
         self.session.commit()
         return pack.id
 
@@ -132,26 +167,38 @@ class BaseRunNodes:
         agent_session = AgentSession(
             run_id=run.id,
             agent_id=agent_id,
+            context_pack_id=context_pack_id,
             status=AgentSessionStatus.RUNNING,
             started_at=now_utc(),
+            output_contract="project_director_brief",
         )
         self.session.add(agent_session)
         self.session.flush()
         self.event_store.append_event(
             run_id=run.id,
-            source_type="agent",
+            source_type="agent_session",
             source_id=agent_session.id,
-            event_type=EventType.AGENT_STARTED,
+            event_type=EventType.AGENT_SESSION_STARTED,
             summary="Project Director agent started.",
-            payload={"agent_session_id": agent_session.id, "agent_slug": PROJECT_DIRECTOR_SLUG, "goal_id": goal.id},
+            payload={
+                "run_id": run.id,
+                "goal_id": goal.id,
+                "agent_session_id": agent_session.id,
+                "context_pack_id": context_pack_id,
+                "agent_id": agent_id,
+                "role": PROJECT_DIRECTOR_SLUG,
+                "output_contract": "project_director_brief",
+            },
         )
         self.session.flush()
 
         try:
             result = self.project_director.run(
                 run_id=run.id,
+                goal_id=goal.id,
                 agent_id=agent_id,
                 agent_session_id=agent_session.id,
+                context_pack_id=context_pack_id,
                 initial_prompt=run.initial_prompt,
                 context_pack=pack.content,
             )
@@ -181,13 +228,22 @@ class BaseRunNodes:
         agent_session.status = AgentSessionStatus.COMPLETED
         agent_session.completed_at = now_utc()
         agent_session.summary = result.content[:1000]
+        agent_session.output_payload = {"raw_output": result.content}
         self.event_store.append_event(
             run_id=run.id,
-            source_type="agent",
+            source_type="agent_session",
             source_id=agent_session.id,
-            event_type=EventType.AGENT_COMPLETED,
+            event_type=EventType.AGENT_SESSION_COMPLETED,
             summary="Project Director agent completed.",
-            payload={"agent_session_id": agent_session.id, "model_call_id": result.model_call_id, "goal_id": goal.id},
+            payload={
+                "run_id": run.id,
+                "goal_id": goal.id,
+                "agent_session_id": agent_session.id,
+                "context_pack_id": context_pack_id,
+                "agent_id": agent_id,
+                "role": PROJECT_DIRECTOR_SLUG,
+                "model_call_id": result.model_call_id,
+            },
         )
         self.session.commit()
         return {
@@ -388,6 +444,55 @@ class BaseRunNodes:
         tokens_in = sum(call.input_tokens or 0 for call in run.model_calls)
         tokens_out = sum(call.output_tokens or 0 for call in run.model_calls)
         latency_total = sum(call.latency_ms or 0 for call in run.model_calls) or None
+        invalid_outputs = [
+            agent_session
+            for agent_session in run.agent_sessions
+            if agent_session.validation_status and agent_session.validation_status.value == "invalid"
+        ]
+        repair_attempts = sum(agent_session.repair_attempts for agent_session in run.agent_sessions)
+        per_agent: dict[str, dict[str, int]] = {}
+        for agent_session in run.agent_sessions:
+            role = agent_session.agent.role if agent_session.agent is not None else "unknown"
+            entry = per_agent.setdefault(
+                role,
+                {
+                    "sessions": 0,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                    "invalid_outputs": 0,
+                    "repair_attempts": 0,
+                },
+            )
+            entry["sessions"] += 1
+            entry["invalid_outputs"] += (
+                1 if agent_session.validation_status and agent_session.validation_status.value == "invalid" else 0
+            )
+            entry["repair_attempts"] += agent_session.repair_attempts
+        for call in run.model_calls:
+            role = call.agent_session.agent.role if call.agent_session and call.agent_session.agent is not None else "unknown"
+            entry = per_agent.setdefault(
+                role,
+                {
+                    "sessions": 0,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                    "invalid_outputs": 0,
+                    "repair_attempts": 0,
+                },
+            )
+            entry["tokens_in"] += call.input_tokens or 0
+            entry["tokens_out"] += call.output_tokens or 0
+
+        decisions_by_role: dict[str, int] = {}
+        for decision in run.decisions:
+            role = decision.owner_agent.role if decision.owner_agent is not None else "unknown"
+            decisions_by_role[role] = decisions_by_role.get(role, 0) + 1
+
+        rollups_by_role: dict[str, int] = {}
+        for work_session in run.work_sessions:
+            role = work_session.owner_agent.role if work_session.owner_agent is not None else "unknown"
+            rollups_by_role[role] = rollups_by_role.get(role, 0) + (1 if work_session.rollup_report else 0)
+
         snapshot = MetricsSnapshot(
             run_id=run.id,
             tokens_in=tokens_in,
@@ -395,8 +500,19 @@ class BaseRunNodes:
             latency_ms=latency_total,
             payload={
                 "model_calls": len(run.model_calls),
+                "agent_sessions": len(run.agent_sessions),
                 "sandbox_sessions": len(run.sandbox_sessions),
                 "knowledge_atoms": len(run.knowledge_atoms),
+                "invalid_outputs": len(invalid_outputs),
+                "repair_attempts": repair_attempts,
+                "per_agent": per_agent,
+                "decisions_by_role": decisions_by_role,
+                "rollups_by_role": rollups_by_role,
+                "work_session_latency_ms": {
+                    work_session.id: int((work_session.ended_at - work_session.started_at).total_seconds() * 1000)
+                    for work_session in run.work_sessions
+                    if work_session.started_at and work_session.ended_at
+                },
                 **extra_payload,
             },
         )
@@ -494,6 +610,12 @@ class BaseRunNodes:
         if not pack:
             raise RuntimeError(f"Context pack {context_pack_id} not found.")
         return pack
+
+    def _agent_id_for_role(self, role: str) -> str:
+        agent = self.session.scalar(select(Agent).where(Agent.slug == role))
+        if agent is None:
+            raise RuntimeError(f"Agent {role} not found in registry sync.")
+        return agent.id
 
     def _extract_candidate_goal_titles(self, model_output: str, initial_prompt: str) -> list[str]:
         titles: list[str] = []
@@ -631,7 +753,13 @@ class GoalControlPlaneNodes(BaseRunNodes):
     def project_director_decompose_goals(self, state: RunGraphState) -> RunGraphState:
         run = self._require_run(state["run_id"])
         goal = self._require_goal(state["goal_id"])
-        context_pack_id = self.create_context_pack_for_goal(run=run, goal=goal, agent_id=state["agent_id"])
+        context_pack_id = self.create_context_pack_for_goal(
+            run=run,
+            goal=goal,
+            agent_id=state["agent_id"],
+            role=PROJECT_DIRECTOR_SLUG,
+            output_contract="project_director_brief",
+        )
         result = self.call_project_director_for_goal(
             run=run,
             goal=goal,
@@ -648,57 +776,59 @@ class GoalControlPlaneNodes(BaseRunNodes):
 
     def persist_child_goals(self, state: RunGraphState) -> RunGraphState:
         parent_goal = self._require_goal(state["goal_id"])
-        goal_titles = state.get("project_director_goal_titles") or []
-        specs: list[GoalCreationSpec] = []
-        for index, title in enumerate(goal_titles):
-            if index == 0:
-                specs.append(
-                    GoalCreationSpec(
-                        title=title,
-                        description=f"Prepare a review-ready slice for {title}.",
-                        priority=GoalPriority.REQUIRED,
-                        participants=[PROJECT_DIRECTOR_SLUG],
-                        validation_criteria={
-                            "checklist": ["initial_outline"],
-                            "completed_checklist": ["initial_outline"],
-                            "manual_review_required": True,
-                        },
-                        owner_agent_id=state["agent_id"],
-                        initial_status=GoalStatus.IN_PROGRESS,
-                    )
-                )
-            elif index == 1:
-                specs.append(
-                    GoalCreationSpec(
-                        title=title,
-                        description=f"Investigate blocker and arbitration path for {title}.",
-                        priority=GoalPriority.REQUIRED,
-                        participants=[PROJECT_DIRECTOR_SLUG],
-                        blockers=[
-                            {
-                                "label": "Architecture decision required",
-                                "critical": True,
-                                "requires_arbitration": True,
-                            }
-                        ],
-                        owner_agent_id=state["agent_id"],
-                        initial_status=GoalStatus.IN_PROGRESS,
-                    )
-                )
-            else:
-                specs.append(
-                    GoalCreationSpec(
-                        title=title,
-                        description=f"Open a minimal work session to unblock {title}.",
-                        priority=GoalPriority.RECOMMENDED,
-                        participants=[PROJECT_DIRECTOR_SLUG],
-                        blockers=[{"label": "Need implementation pass", "critical": True}],
-                        owner_agent_id=state["agent_id"],
-                        initial_status=GoalStatus.IN_PROGRESS,
-                    )
-                )
+        title_stub = parent_goal.title if parent_goal.title != "Global goal" else "the requested product"
+        specs: list[GoalCreationSpec] = [
+            GoalCreationSpec(
+                title=f"Product discovery scope for {title_stub}",
+                description="Launch a Product Work Session to clarify target users, problem framing, MVP scope, non-goals, and product risks.",
+                priority=GoalPriority.REQUIRED,
+                participants=[PROJECT_DIRECTOR_SLUG, "product_supervisor"],
+                validation_criteria={
+                    "manual_review_required": True,
+                    "phase03": {
+                        "domain": "product",
+                        "session_type": "product_discovery_scope",
+                        "owner_role": "product_supervisor",
+                        "subagent_role": "product_scope_agent",
+                    },
+                },
+                blockers=[
+                    {
+                        "label": "Phase 03 product domain session required",
+                        "critical": True,
+                        "requires_domain_work": True,
+                    }
+                ],
+                owner_agent_id=self._agent_id_for_role("product_supervisor"),
+                initial_status=GoalStatus.IN_PROGRESS,
+            ),
+            GoalCreationSpec(
+                title=f"CTO architecture feasibility for {title_stub}",
+                description="Launch a CTO Work Session to propose architecture, stack constraints, complexity, and a test strategy.",
+                priority=GoalPriority.REQUIRED,
+                participants=[PROJECT_DIRECTOR_SLUG, "cto_supervisor"],
+                validation_criteria={
+                    "manual_review_required": True,
+                    "phase03": {
+                        "domain": "cto",
+                        "session_type": "cto_architecture_feasibility",
+                        "owner_role": "cto_supervisor",
+                        "subagent_role": "cto_architecture_agent",
+                    },
+                },
+                blockers=[
+                    {
+                        "label": "Phase 03 technical domain session required",
+                        "critical": True,
+                        "requires_domain_work": True,
+                    }
+                ],
+                owner_agent_id=self._agent_id_for_role("cto_supervisor"),
+                initial_status=GoalStatus.IN_PROGRESS,
+            ),
+        ]
 
-        created = self.goal_engine.create_child_goals(
+        self.goal_engine.create_child_goals(
             parent_goal_id=parent_goal.id,
             specs=specs,
             created_by="graph.persist_child_goals",
@@ -760,13 +890,58 @@ class GoalControlPlaneNodes(BaseRunNodes):
         return {**state, "decision_ids": [decision.id for decision in decisions]}
 
     def update_role_snapshot(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        product_rollups = [
+            work_session.rollup_report
+            for work_session in run.work_sessions
+            if work_session.domain == "product" and work_session.rollup_report
+        ]
+        cto_rollups = [
+            work_session.rollup_report
+            for work_session in run.work_sessions
+            if work_session.domain == "cto" and work_session.rollup_report
+        ]
+        review_reports = [
+            agent_session.output_payload
+            for agent_session in run.agent_sessions
+            if agent_session.output_contract == "review_report" and agent_session.output_payload
+        ]
         pd_snapshot = self.create_role_snapshot(
             run_id=state["run_id"],
             role=RoleSnapshotRole.PROJECT_DIRECTOR,
             content={
-                "model_output_excerpt": (state.get("model_output") or "")[:800],
-                "child_goal_ids": state.get("child_goal_ids", []),
-                "context_pack_id": state.get("context_pack_id"),
+                "direction": (state.get("model_output") or "")[:800],
+                "decisions_validated": [
+                    decision.payload
+                    for decision in run.decisions
+                    if decision.status.value == "validated"
+                ],
+                "decisions_proposed": [
+                    decision.payload
+                    for decision in run.decisions
+                    if decision.status.value == "proposed"
+                ],
+                "constraints": [
+                    "Control Plane does not choose product or technical substance.",
+                    "Supervisors produce the rollups and proposed decisions.",
+                    "Project Director consolidates the latest product and CTO signals.",
+                ],
+                "open_questions": [
+                    *(product_rollups[-1].get("open_questions", []) if product_rollups else []),
+                    *(cto_rollups[-1].get("open_questions", []) if cto_rollups else []),
+                ],
+                "blockers": [
+                    *(product_rollups[-1].get("blockers", []) if product_rollups else []),
+                    *(cto_rollups[-1].get("blockers", []) if cto_rollups else []),
+                ],
+                "references": {
+                    "child_goal_ids": state.get("child_goal_ids", []),
+                    "context_pack_id": state.get("context_pack_id"),
+                    "product_rollups": product_rollups,
+                    "cto_rollups": cto_rollups,
+                    "review_reports": review_reports,
+                },
+                "obsolete_context_to_ignore": [],
             },
         )
         control_snapshot = self.create_role_snapshot(

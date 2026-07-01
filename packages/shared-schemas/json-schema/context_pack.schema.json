@@ -1,40 +1,199 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://charlotte.local/context-pack.schema.json",
-  "title": "ContextPack",
-  "type": "object",
-  "required": [
-    "type",
-    "sources",
-    "content",
-    "tokenEstimate",
-    "runId",
-    "goalId"
-  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
   "properties": {
-    "type": {
-      "type": "string"
-    },
-    "sources": {
-      "type": "array",
+    "constraints": {
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
-    "content": {
+    "contract_version": {
       "type": "string"
     },
-    "tokenEstimate": {
-      "type": "integer",
-      "minimum": 0
+    "contradiction_candidates": {
+      "items": {},
+      "type": "array"
     },
-    "runId": {
-      "type": "string",
-      "format": "uuid"
+    "cto_rollup": {
+      "additionalProperties": true,
+      "type": [
+        "object",
+        "null"
+      ]
     },
-    "goalId": {
-      "type": "string",
-      "format": "uuid"
+    "decisions_proposed": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "decisions_validated": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "global_goal": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "goal": {
+      "additionalProperties": true,
+      "properties": {
+        "blockers": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "validation_criteria": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "memory_hits": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "new_blockers": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "obsolete_context_to_ignore": {
+      "items": {},
+      "type": "array"
+    },
+    "open_questions": {
+      "items": {},
+      "type": "array"
+    },
+    "output_contract": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "previous_work_session": {
+      "additionalProperties": true,
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "product_rollup": {
+      "additionalProperties": true,
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "recent_events": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "risks": {
+      "items": {},
+      "type": "array"
+    },
+    "role": {
+      "type": "string"
+    },
+    "role_snapshot": {
+      "additionalProperties": true,
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "rollup_reports": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema_name": {
+      "const": "context_pack",
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "second_brain_candidates": {
+      "items": {},
+      "type": "array"
+    },
+    "subagent_reports": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "type": {
+      "enum": [
+        "task",
+        "continuation",
+        "supervisor_review",
+        "memory"
+      ],
+      "type": "string"
     }
-  }
+  },
+  "required": [
+    "schema_name",
+    "schema_version",
+    "contract_version",
+    "type",
+    "role",
+    "goal"
+  ],
+  "title": "ContextPackPayload",
+  "type": "object"
 }

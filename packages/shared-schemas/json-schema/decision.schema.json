@@ -1,39 +1,124 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://charlotte.local/schemas/decision.schema.json",
-  "title": "Decision Packet",
-  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "alternatives_considered": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Alternatives Considered",
+      "type": "array"
+    },
+    "contract_version": {
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "decision_type": {
+      "enum": [
+        "product",
+        "technical",
+        "marketing",
+        "architecture",
+        "workflow",
+        "sandbox",
+        "context",
+        "second_brain"
+      ],
+      "title": "Decision Type",
+      "type": "string"
+    },
+    "description": {
+      "maxLength": 2000,
+      "minLength": 8,
+      "title": "Description",
+      "type": "string"
+    },
+    "impacted_artifacts": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Impacted Artifacts",
+      "type": "array"
+    },
+    "impacted_goals": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Impacted Goals",
+      "type": "array"
+    },
+    "owner": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Owner",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 3000,
+      "minLength": 8,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Risks",
+      "type": "array"
+    },
+    "schema_name": {
+      "const": "decision_packet",
+      "default": "decision_packet",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "default": "proposed",
+      "enum": [
+        "proposed",
+        "validated",
+        "rejected",
+        "superseded",
+        "deprecated"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "supersedes_decision_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Decision Id"
+    },
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
+    }
+  },
   "required": [
-    "id",
-    "run_id",
     "title",
     "description",
-    "status",
     "decision_type",
-    "owner_agent_id",
-    "rationale",
-    "alternatives_considered",
-    "payload"
+    "owner",
+    "rationale"
   ],
-  "properties": {
-    "id": { "type": "string" },
-    "run_id": { "type": "string" },
-    "workflow_action_id": { "type": ["string", "null"] },
-    "goal_id": { "type": ["string", "null"] },
-    "title": { "type": "string" },
-    "description": { "type": "string" },
-    "status": { "type": "string" },
-    "decision_type": { "type": "string" },
-    "owner_agent_id": { "type": "string" },
-    "rationale": { "type": "string" },
-    "alternatives_considered": {
-      "type": "array",
-      "items": { "type": "string" }
-    },
-    "payload": { "type": "object" },
-    "supersedes_decision_id": { "type": ["string", "null"] },
-    "created_at": { "type": ["string", "null"] },
-    "validated_at": { "type": ["string", "null"] }
-  },
-  "additionalProperties": true
+  "title": "DecisionPacket",
+  "type": "object"
 }
