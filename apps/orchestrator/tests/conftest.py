@@ -8,9 +8,9 @@ from tempfile import gettempdir
 import pytest
 from fastapi.testclient import TestClient
 
-DB_FILE = Path(gettempdir()) / "charlotte-phase01-tests.sqlite3"
-SECOND_BRAIN_ROOT = Path(gettempdir()) / "charlotte-phase01-second-brain"
-SANDBOX_ROOT = Path(gettempdir()) / "charlotte-phase01-sandbox"
+DB_FILE = Path(gettempdir()) / "charlotte-phase02-tests.sqlite3"
+SECOND_BRAIN_ROOT = Path(gettempdir()) / "charlotte-phase02-second-brain"
+SANDBOX_ROOT = Path(gettempdir()) / "charlotte-phase02-sandbox"
 
 if DB_FILE.exists():
     DB_FILE.unlink()
@@ -30,6 +30,7 @@ os.environ.setdefault("SECOND_BRAIN_ENABLED", "true")
 os.environ.setdefault("SECOND_BRAIN_STORE_PATH", str(SECOND_BRAIN_ROOT))
 os.environ.setdefault("SANDBOX_PROVIDER", "local")
 os.environ.setdefault("SANDBOX_ROOT", str(SANDBOX_ROOT))
+os.environ.setdefault("ENABLE_INTERNAL_CONTROL_API", "true")
 os.environ.setdefault("LOG_LEVEL", "debug")
 os.environ.setdefault("ENVIRONMENT", "test")
 

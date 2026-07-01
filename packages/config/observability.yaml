@@ -1,10 +1,12 @@
-timeline_page_size: 200
+timeline_page_size: 300
 payload_level: detailed
 event_types:
   - run_created
   - goal_created
+  - goal_child_created
   - run_started
   - goal_status_changed
+  - goal_blocker_added
   - context_pack_created
   - model_routed
   - agent_started
@@ -18,6 +20,20 @@ event_types:
   - knowledge_atom_created
   - second_brain_update_created
   - second_brain_update_skipped
+  - trigger_created
+  - trigger_resolved
+  - workflow_action_created
+  - workflow_action_started
+  - workflow_action_completed
+  - workflow_action_failed
+  - workflow_action_skipped
+  - work_session_started
+  - work_session_completed
+  - decision_proposed
+  - role_snapshot_created
+  - tool_called
+  - control_loop_completed
+  - control_loop_paused
   - metrics_snapshot_created
   - run_completed
   - run_failed

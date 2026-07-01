@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
 
-from sqlalchemy import inspect
+from sqlalchemy import UniqueConstraint, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeMeta
+from sqlalchemy.sql.schema import ForeignKeyConstraint, Index, Table
 
 
 EXPECTED_SCHEMA: dict[str, set[str]] = {
@@ -89,6 +93,7 @@ EXPECTED_SCHEMA: dict[str, set[str]] = {
         "latency_ms",
         "params",
         "status",
+        "response_text",
         "created_at",
     },
     "metrics_snapshots": {
@@ -162,6 +167,205 @@ EXPECTED_SCHEMA: dict[str, set[str]] = {
         "warnings",
         "created_at",
     },
+    "triggers": {
+        "id",
+        "run_id",
+        "source_event_id",
+        "trigger_type",
+        "source_type",
+        "source_id",
+        "dedupe_key",
+        "status",
+        "reason",
+        "payload",
+        "created_at",
+        "resolved_at",
+    },
+    "workflow_actions": {
+        "id",
+        "run_id",
+        "trigger_id",
+        "dedupe_key",
+        "action_type",
+        "requested_by",
+        "assigned_to",
+        "status",
+        "reason",
+        "input_payload",
+        "output_payload",
+        "started_at",
+        "ended_at",
+        "created_at",
+    },
+    "work_sessions": {
+        "id",
+        "run_id",
+        "workflow_action_id",
+        "owner_agent_id",
+        "goal_id",
+        "title",
+        "status",
+        "summary",
+        "started_at",
+        "ended_at",
+        "rollup_report",
+        "created_at",
+    },
+    "decisions": {
+        "id",
+        "run_id",
+        "workflow_action_id",
+        "goal_id",
+        "title",
+        "description",
+        "status",
+        "decision_type",
+        "owner_agent_id",
+        "rationale",
+        "alternatives_considered",
+        "payload",
+        "supersedes_decision_id",
+        "created_at",
+        "validated_at",
+    },
+    "role_snapshots": {
+        "id",
+        "run_id",
+        "role",
+        "content",
+        "token_estimate",
+        "created_at",
+        "supersedes_snapshot_id",
+    },
+    "tool_calls": {
+        "id",
+        "run_id",
+        "workflow_action_id",
+        "agent_session_id",
+        "tool_name",
+        "input_payload",
+        "output_summary",
+        "output_payload",
+        "status",
+        "started_at",
+        "ended_at",
+        "duration_ms",
+        "created_at",
+    },
+    "graph_checkpoints": {
+        "id",
+        "run_id",
+        "graph_name",
+        "node_name",
+        "resume_node_name",
+        "sequence_number",
+        "checkpoint_status",
+        "state_payload",
+        "error_payload",
+        "created_at",
+        "consumed_at",
+    },
+}
+
+EXPECTED_ENUMS: dict[str, set[str]] = {
+    "RunStatus": {"created", "running", "completed", "failed"},
+    "AgentSessionStatus": {"pending", "running", "completed", "failed"},
+    "GoalStatus": {
+        "not_started",
+        "in_progress",
+        "blocked",
+        "needs_input",
+        "needs_review",
+        "needs_arbitration",
+        "validated",
+        "rejected",
+        "superseded",
+        "cancelled",
+    },
+    "GoalPriority": {"required", "recommended", "optional", "experimental"},
+    "EventType": {
+        "run_created",
+        "goal_created",
+        "goal_child_created",
+        "run_started",
+        "goal_status_changed",
+        "goal_blocker_added",
+        "context_pack_created",
+        "model_routed",
+        "agent_started",
+        "model_call_started",
+        "model_call_completed",
+        "model_call_failed",
+        "agent_completed",
+        "sandbox_session_started",
+        "capability_grant_created",
+        "sandbox_command_executed",
+        "knowledge_atom_created",
+        "second_brain_update_created",
+        "second_brain_update_skipped",
+        "trigger_created",
+        "trigger_resolved",
+        "workflow_action_created",
+        "workflow_action_started",
+        "workflow_action_completed",
+        "workflow_action_failed",
+        "workflow_action_skipped",
+        "work_session_started",
+        "work_session_completed",
+        "decision_proposed",
+        "role_snapshot_created",
+        "tool_called",
+        "control_loop_completed",
+        "control_loop_paused",
+        "metrics_snapshot_created",
+        "run_completed",
+        "run_failed",
+    },
+    "ContextPackType": {"task", "memory"},
+    "ModelCallStatus": {"pending", "completed", "failed"},
+    "SandboxSessionStatus": {"created", "running", "completed", "failed"},
+    "SandboxCommandStatus": {"completed", "failed"},
+    "CapabilityGrantStatus": {"granted", "denied"},
+    "KnowledgeAtomType": {"DEC", "INV", "BRN", "GOT", "PAT", "RUN", "AGT"},
+    "KnowledgeAtomStatus": {"candidate", "curated", "rejected"},
+    "SecondBrainUpdateStatus": {"created", "skipped", "failed"},
+    "TriggerType": {
+        "goal_blocked",
+        "goal_ready_for_review",
+        "goal_needs_arbitration",
+        "decision_proposed",
+        "all_required_goals_validated",
+    },
+    "TriggerStatus": {"open", "resolved", "ignored", "failed"},
+    "WorkflowActionType": {
+        "work_session",
+        "review_task",
+        "decision_arbitration",
+        "run_finalization",
+        "subagent_task",
+        "cross_team_discussion",
+        "research_task",
+        "repo_exploration",
+        "prototype_task",
+        "context_compression",
+        "second_brain_update",
+    },
+    "WorkflowActionStatus": {"pending", "running", "completed", "failed", "cancelled", "skipped"},
+    "WorkSessionStatus": {"created", "running", "completed", "failed", "cancelled"},
+    "DecisionStatus": {"proposed", "validated", "rejected", "superseded", "deprecated"},
+    "DecisionType": {
+        "product",
+        "technical",
+        "marketing",
+        "architecture",
+        "workflow",
+        "sandbox",
+        "context",
+        "second_brain",
+    },
+    "RoleSnapshotRole": {"project_director", "control_plane"},
+    "ToolCallStatus": {"running", "completed", "failed"},
+    "GraphCheckpointStatus": {"entered", "completed", "failed"},
 }
 
 
@@ -179,15 +383,21 @@ def diff_against_database(engine: Engine) -> list[str]:
         for column in sorted(columns - database_columns):
             failures.append(f"Missing PostgreSQL column: {table_name}.{column}")
 
+    if hasattr(inspector, "get_enums"):
+        database_enums = {item["name"]: set(item.get("labels", [])) for item in inspector.get_enums()}
+        for enum_name, values in EXPECTED_ENUMS.items():
+            actual_values = database_enums.get(enum_name)
+            if actual_values is None:
+                failures.append(f"Missing PostgreSQL enum: {enum_name}")
+                continue
+            for value in sorted(values - actual_values):
+                failures.append(f"Missing PostgreSQL enum value: {enum_name}.{value}")
+
     return failures
 
 
 def diff_against_sqlalchemy_metadata(metadata: DeclarativeMeta | Iterable[object]) -> list[str]:
-    if hasattr(metadata, "tables"):
-        tables = metadata.tables
-    else:
-        tables = {table.name: table for table in metadata}
-
+    tables = _metadata_tables(metadata)
     failures: list[str] = []
     for table_name, columns in EXPECTED_SCHEMA.items():
         table = tables.get(table_name)
@@ -198,3 +408,267 @@ def diff_against_sqlalchemy_metadata(metadata: DeclarativeMeta | Iterable[object
         for column in sorted(columns - metadata_columns):
             failures.append(f"Missing SQLAlchemy mirror column: {table_name}.{column}")
     return failures
+
+
+def diff_sqlalchemy_metadata_against_database(
+    metadata: DeclarativeMeta | Iterable[object],
+    engine: Engine,
+) -> list[str]:
+    tables = _metadata_tables(metadata)
+    inspector = inspect(engine)
+    failures: list[str] = []
+
+    for table_name, table in tables.items():
+        if table_name not in EXPECTED_SCHEMA:
+            continue
+        if table_name not in inspector.get_table_names():
+            failures.append(f"SQLAlchemy table missing in PostgreSQL: {table_name}")
+            continue
+
+        database_columns = {column["name"]: column for column in inspector.get_columns(table_name)}
+        for column in table.columns:
+            database_column = database_columns.get(column.name)
+            if database_column is None:
+                continue
+
+            expected_type = _canonical_type_name(column.type, engine=engine)
+            actual_type = _canonical_type_name(database_column["type"], engine=None)
+            if expected_type != actual_type:
+                failures.append(
+                    f"Type drift on {table_name}.{column.name}: SQLAlchemy={expected_type}, PostgreSQL={actual_type}"
+                )
+
+            expected_length, expected_precision, expected_scale = _type_shape(column.type, engine=engine)
+            actual_length, actual_precision, actual_scale = _type_shape(database_column["type"], engine=None)
+            if expected_length is not None and expected_length != actual_length:
+                failures.append(
+                    f"Length drift on {table_name}.{column.name}: SQLAlchemy={expected_length}, PostgreSQL={actual_length}"
+                )
+            if expected_precision is not None and expected_precision != actual_precision:
+                failures.append(
+                    f"Precision drift on {table_name}.{column.name}: SQLAlchemy={expected_precision}, PostgreSQL={actual_precision}"
+                )
+            if expected_scale is not None and expected_scale != actual_scale:
+                failures.append(
+                    f"Scale drift on {table_name}.{column.name}: SQLAlchemy={expected_scale}, PostgreSQL={actual_scale}"
+                )
+
+            if not column.primary_key and bool(column.nullable) != bool(database_column["nullable"]):
+                failures.append(
+                    f"Nullability drift on {table_name}.{column.name}: SQLAlchemy={column.nullable}, PostgreSQL={database_column['nullable']}"
+                )
+
+        expected_uniques = _metadata_unique_constraints(table)
+        actual_uniques = _database_unique_constraints(inspector, table_name)
+        for columns in sorted(expected_uniques - actual_uniques):
+            failures.append(f"Missing PostgreSQL unique constraint on {table_name}{columns}")
+
+        expected_indexes = _metadata_indexes(table)
+        actual_indexes = _database_indexes(inspector, table_name)
+        for columns in sorted(expected_indexes - actual_indexes):
+            failures.append(f"Missing PostgreSQL index on {table_name}{columns}")
+
+        expected_fks = _metadata_foreign_keys(table)
+        actual_fks = _database_foreign_keys(inspector, table_name)
+        for fk in sorted(expected_fks - actual_fks):
+            failures.append(
+                "Missing PostgreSQL foreign key on "
+                f"{table_name}{fk[0]} -> {fk[1]}{fk[2]} (ondelete={fk[3]})"
+            )
+
+    return failures
+
+
+def diff_prisma_schema_against_database(
+    *,
+    repo_root: Path,
+    prisma_schema_path: Path,
+    database_url: str,
+) -> list[str]:
+    command = [
+        "npm",
+        "exec",
+        "--workspace",
+        "dashboard",
+        "--",
+        "prisma",
+        "migrate",
+        "diff",
+        "--exit-code",
+        f"--from-schema-datamodel={prisma_schema_path}",
+        f"--to-url={database_url}",
+    ]
+    result = subprocess.run(
+        command,
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode == 0:
+        return []
+
+    output = (result.stdout or result.stderr or "").strip()
+    if result.returncode == 2:
+        retained_lines = _meaningful_prisma_diff_lines(output)
+        if not retained_lines:
+            return []
+        excerpt = "\n".join(retained_lines[:12])
+        return [f"Prisma schema drift detected:\n{excerpt}"]
+
+    excerpt = "\n".join(output.splitlines()[:12]) if output else "No output from prisma migrate diff."
+    return [f"Prisma migrate diff failed:\n{excerpt}"]
+
+
+def _metadata_tables(metadata: DeclarativeMeta | Iterable[object]) -> dict[str, Table]:
+    if hasattr(metadata, "tables"):
+        return metadata.tables
+    return {table.name: table for table in metadata}
+
+
+def _canonical_type_name(column_type: Any, *, engine: Engine | None) -> str:
+    if engine is not None and hasattr(column_type, "compile"):
+        raw_name = engine.dialect.type_compiler.process(column_type).upper()
+    else:
+        raw_name = type(column_type).__name__.upper()
+    if "UUID" in raw_name:
+        return "uuid"
+    if raw_name in {name.upper() for name in EXPECTED_ENUMS}:
+        return "enum"
+    if "JSONB" in raw_name:
+        return "jsonb"
+    if raw_name.endswith("JSON") or "JSON" in raw_name:
+        return "json"
+    if "TIMESTAMP" in raw_name or "DATETIME" in raw_name:
+        return "timestamp"
+    if "NUMERIC" in raw_name or "DECIMAL" in raw_name:
+        return "numeric"
+    if "INTEGER" in raw_name or raw_name.endswith("INT"):
+        return "integer"
+    if "BOOLEAN" in raw_name or raw_name.endswith("BOOL"):
+        return "boolean"
+    if "VARCHAR" in raw_name or "STRING" in raw_name:
+        return "varchar"
+    if raw_name.endswith("ENUM") or "ENUM" in raw_name:
+        return "enum"
+    if "TEXT" in raw_name:
+        return "text"
+    return raw_name.lower()
+
+
+def _type_shape(column_type: Any, *, engine: Engine | None) -> tuple[int | None, int | None, int | None]:
+    type_obj = column_type.dialect_impl(engine.dialect) if engine is not None and hasattr(column_type, "dialect_impl") else column_type
+    return (
+        getattr(type_obj, "length", None),
+        getattr(type_obj, "precision", None),
+        getattr(type_obj, "scale", None),
+    )
+
+
+def _metadata_unique_constraints(table: Table) -> set[tuple[str, ...]]:
+    unique_constraints = {
+        tuple(column.name for column in constraint.columns)
+        for constraint in table.constraints
+        if isinstance(constraint, UniqueConstraint)
+    }
+    unique_constraints.update((column.name,) for column in table.columns if column.unique)
+    unique_constraints.update(tuple(index.columns.keys()) for index in table.indexes if index.unique)
+    return unique_constraints
+
+
+def _database_unique_constraints(inspector: Any, table_name: str) -> set[tuple[str, ...]]:
+    unique_constraints = {
+        tuple(constraint["column_names"])
+        for constraint in inspector.get_unique_constraints(table_name)
+        if constraint.get("column_names")
+    }
+    unique_constraints.update(
+        tuple(index["column_names"])
+        for index in inspector.get_indexes(table_name)
+        if index.get("unique") and index.get("column_names")
+    )
+    return unique_constraints
+
+
+def _metadata_indexes(table: Table) -> set[tuple[str, ...]]:
+    return {
+        tuple(index.columns.keys())
+        for index in table.indexes
+        if not index.unique
+    }
+
+
+def _database_indexes(inspector: Any, table_name: str) -> set[tuple[str, ...]]:
+    return {
+        tuple(index["column_names"])
+        for index in inspector.get_indexes(table_name)
+        if not index.get("unique") and index.get("column_names")
+    }
+
+
+def _metadata_foreign_keys(table: Table) -> set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]:
+    foreign_keys: set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]] = set()
+    for constraint in table.constraints:
+        if not isinstance(constraint, ForeignKeyConstraint):
+            continue
+        referred_columns = tuple(element.column.name for element in constraint.elements)
+        referred_table = constraint.elements[0].column.table.name
+        foreign_keys.add(
+            (
+                tuple(constraint.column_keys),
+                referred_table,
+                referred_columns,
+                _normalize_ondelete(constraint.ondelete),
+            )
+        )
+    return foreign_keys
+
+
+def _database_foreign_keys(inspector: Any, table_name: str) -> set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]:
+    foreign_keys: set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]] = set()
+    for foreign_key in inspector.get_foreign_keys(table_name):
+        constrained = tuple(foreign_key.get("constrained_columns") or [])
+        referred_table = str(foreign_key.get("referred_table"))
+        referred_columns = tuple(foreign_key.get("referred_columns") or [])
+        options = foreign_key.get("options") or {}
+        foreign_keys.add((constrained, referred_table, referred_columns, _normalize_ondelete(options.get("ondelete"))))
+    return foreign_keys
+
+
+def _normalize_ondelete(value: str | None) -> str:
+    return (value or "RESTRICT").upper()
+
+
+def _meaningful_prisma_diff_lines(output: str) -> list[str]:
+    retained: list[str] = []
+    current_section: str | None = None
+    for line in output.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped == "[+] Added tables":
+            current_section = "added_tables"
+            continue
+        if stripped == "[-] Removed tables":
+            current_section = "removed_tables"
+            continue
+        if stripped == "[+] Added enums":
+            current_section = "added_enums"
+            continue
+        if stripped.startswith("[*] Changed the"):
+            current_section = "changed_table"
+            continue
+
+        if current_section in {"added_tables", "removed_tables"} and stripped.startswith("- "):
+            if "_charlotte_applied_migrations" in stripped:
+                continue
+            retained.append(line)
+            continue
+
+        if current_section == "changed_table" and (
+            "[+] Added column" in stripped
+            or "[-] Removed column" in stripped
+        ):
+            retained.append(line)
+            continue
+    return retained

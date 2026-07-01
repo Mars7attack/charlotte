@@ -149,6 +149,36 @@ class ModelRouter:
                     last_error = exc
                     continue
                 raise
+            except Exception as exc:
+                payload = {
+                    "error_type": exc.__class__.__name__,
+                    "message": str(exc),
+                }
+                model_call.status = ModelCallStatus.FAILED
+                model_call.params = {
+                    **model_call.params,
+                    "error": payload,
+                    "fallback_triggered": False,
+                }
+                self.event_store.append_event(
+                    run_id=run_id,
+                    source_type="model_router",
+                    source_id=model_call.id,
+                    event_type=EventType.MODEL_CALL_FAILED,
+                    summary="OpenRouter model call failed before provider response.",
+                    payload={
+                        "model_call_id": model_call.id,
+                        "error": payload,
+                        "latency_ms": None,
+                        "attempt_number": attempt_number,
+                        "fallback_triggered": False,
+                    },
+                )
+                raise OpenRouterProviderError(
+                    "OpenRouter model call failed before provider response.",
+                    payload=payload,
+                    latency_ms=None,
+                ) from exc
 
             self._finalize_successful_call(model_call=model_call, result=result, run_id=run_id)
             return RoutedChatResult(

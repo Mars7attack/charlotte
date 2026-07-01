@@ -2,19 +2,27 @@ import Link from "next/link";
 import {
   CapabilityGrant,
   ContextPack,
+  Decision,
   Event,
   Goal,
   KnowledgeAtom,
   ModelCall,
+  RoleSnapshot,
   Run,
   SandboxCommand,
   SandboxSession,
   SecondBrainUpdate,
+  ToolCall,
+  Trigger,
+  WorkflowAction,
+  WorkSession,
 } from "@prisma/client";
 
+import { ControlPlanePanels } from "@/components/control-plane/control-plane-panels";
 import { JsonPanel } from "@/components/json-panel";
 import { MetricCard } from "@/components/metric-card";
 import { StatusPill } from "@/components/status-pill";
+import { TimelineFeed } from "@/components/timeline/timeline-feed";
 import { formatDateTime, formatInteger } from "@/lib/format";
 
 type SandboxWithCommands = SandboxSession & {
@@ -30,6 +38,12 @@ type RunDetail = Run & {
   capabilityGrants: CapabilityGrant[];
   knowledgeAtoms: KnowledgeAtom[];
   secondBrainUpdates: SecondBrainUpdate[];
+  triggers: Trigger[];
+  workflowActions: WorkflowAction[];
+  workSessions: WorkSession[];
+  decisions: Decision[];
+  roleSnapshots: RoleSnapshot[];
+  toolCalls: ToolCall[];
 };
 
 type RunDetailPageViewProps = {
@@ -37,7 +51,7 @@ type RunDetailPageViewProps = {
 };
 
 export function RunDetailPageView({ run }: RunDetailPageViewProps) {
-  const globalGoal = run.goals[0];
+  const globalGoal = run.goals.find((goal) => goal.parentGoalId === null) ?? run.goals[0];
   const totalInputTokens = run.modelCalls.reduce(
     (total, call) => total + (call.inputTokens ?? 0),
     0,
@@ -81,18 +95,34 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
                 <dd>{formatDateTime(run.endedAt)}</dd>
               </div>
             </dl>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href={`/runs/${run.id}/goals`}
+                className="rounded-full border border-sky-300/30 px-4 py-2 text-sm font-medium text-sky-100"
+              >
+                Goals
+              </Link>
+              <Link
+                href={`/runs/${run.id}/timeline`}
+                className="rounded-full border border-orange-300/30 px-4 py-2 text-sm font-medium text-orange-100"
+              >
+                Timeline
+              </Link>
+            </div>
           </div>
 
-          <div className="grid min-w-full gap-4 sm:grid-cols-2 lg:min-w-[360px] lg:grid-cols-1">
-            <MetricCard label="Model calls" value={formatInteger(run.modelCalls.length)} />
-            <MetricCard label="Context packs" value={formatInteger(run.contextPacks.length)} />
+          <div className="grid min-w-full gap-4 sm:grid-cols-2 lg:min-w-[420px] lg:grid-cols-2">
+            <MetricCard label="Goals" value={formatInteger(run.goals.length)} />
+            <MetricCard label="Triggers" value={formatInteger(run.triggers.length)} />
+            <MetricCard label="Actions" value={formatInteger(run.workflowActions.length)} />
+            <MetricCard label="Decisions" value={formatInteger(run.decisions.length)} />
             <MetricCard
               label="Tokens"
               value={formatInteger(totalInputTokens + totalOutputTokens)}
               hint={`${formatInteger(totalInputTokens)} in / ${formatInteger(totalOutputTokens)} out`}
             />
             <MetricCard
-              label="Memory smoke"
+              label="Memory Smoke"
               value={latestUpdate?.status ?? "n/a"}
               hint={`${formatInteger(run.knowledgeAtoms.length)} atom(s)`}
             />
@@ -111,55 +141,23 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
         ) : null}
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+      <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
           <div className="mb-5">
             <h2 className="text-xl font-semibold text-white">Timeline</h2>
             <p className="mt-1 text-sm text-slate-300">
-              Event log append-only trie chronologiquement.
+              Chaine causale complete entre events, triggers, actions et decisions.
             </p>
           </div>
-          <div className="space-y-4">
-            {run.events.map((event) => (
-              <div
-                key={event.id}
-                className="rounded-2xl border border-white/10 bg-white/5 p-4"
-              >
-                <div className="flex flex-wrap items-center gap-3">
-                  <StatusPill label={event.eventType} />
-                  <span className="text-sm text-slate-300">{event.sourceType}</span>
-                  <span className="text-sm text-slate-400">{formatDateTime(event.createdAt)}</span>
-                </div>
-                <p className="mt-3 text-sm text-slate-100">{event.summary}</p>
-                <div className="mt-4">
-                  <JsonPanel title="Payload JSON" value={event.payload} />
-                </div>
-              </div>
-            ))}
-          </div>
+          <TimelineFeed
+            events={run.events}
+            triggers={run.triggers}
+            workflowActions={run.workflowActions}
+            decisions={run.decisions}
+          />
         </article>
 
         <div className="space-y-6">
-          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
-            <h2 className="text-xl font-semibold text-white">Context Packs</h2>
-            <div className="mt-5 space-y-4">
-              {run.contextPacks.map((pack) => (
-                <div key={pack.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <StatusPill label={pack.contextType} />
-                    <span className="text-sm text-slate-300">
-                      {formatInteger(pack.tokenEstimate)} tokens est.
-                    </span>
-                  </div>
-                  <p className="mt-3 text-sm text-slate-200">{pack.content}</p>
-                  <div className="mt-4">
-                    <JsonPanel title="Input sources" value={pack.inputSources} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </article>
-
           <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
             <h2 className="text-xl font-semibold text-white">Model Calls</h2>
             <div className="mt-5 space-y-4">
@@ -184,6 +182,26 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
                   ) : null}
                   <div className="mt-4">
                     <JsonPanel title="Params" value={call.params} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <h2 className="text-xl font-semibold text-white">Context Packs</h2>
+            <div className="mt-5 space-y-4">
+              {run.contextPacks.map((pack) => (
+                <div key={pack.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <StatusPill label={pack.contextType} />
+                    <span className="text-sm text-slate-300">
+                      {formatInteger(pack.tokenEstimate)} tokens est.
+                    </span>
+                  </div>
+                  <p className="mt-3 text-sm text-slate-200">{pack.content}</p>
+                  <div className="mt-4">
+                    <JsonPanel title="Input sources" value={pack.inputSources} />
                   </div>
                 </div>
               ))}
@@ -268,6 +286,15 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
           </article>
         </div>
       </section>
+
+      <ControlPlanePanels
+        triggers={run.triggers}
+        workflowActions={run.workflowActions}
+        workSessions={run.workSessions}
+        decisions={run.decisions}
+        roleSnapshots={run.roleSnapshots}
+        toolCalls={run.toolCalls}
+      />
     </main>
   );
 }

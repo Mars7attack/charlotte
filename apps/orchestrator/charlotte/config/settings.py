@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     second_brain_store_path: str = Field(alias="SECOND_BRAIN_STORE_PATH")
     sandbox_provider: str = Field(alias="SANDBOX_PROVIDER")
     sandbox_root: str = Field(alias="SANDBOX_ROOT")
+    enable_internal_control_api: bool = Field(default=False, alias="ENABLE_INTERNAL_CONTROL_API")
     log_level: str = Field(default="debug", alias="LOG_LEVEL")
     environment: str = Field(default="development", alias="ENVIRONMENT")
 

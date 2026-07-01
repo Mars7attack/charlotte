@@ -13,7 +13,7 @@ def test_context_broker_builds_task_pack(db_session) -> None:
     run = Run(
         title="Smoke Charlotte",
         initial_prompt="Creer un mini-SaaS pour transformer des cours.",
-        mode="lab",
+        mode="goal_control_plane",
         status=RunStatus.CREATED,
         global_goal="Bootstrap observable run",
         config={},
@@ -25,7 +25,7 @@ def test_context_broker_builds_task_pack(db_session) -> None:
         title="Bootstrap observable run",
         description="Goal",
         status=GoalStatus.NOT_STARTED,
-        priority=GoalPriority.HIGH,
+        priority=GoalPriority.REQUIRED,
         participants=["project_director"],
         validation_criteria={},
         blockers=[],

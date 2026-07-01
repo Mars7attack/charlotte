@@ -2,6 +2,13 @@ views:
   runs: true
   run_overview: true
   timeline: true
+  goals: true
+  triggers: true
+  workflow_actions: true
+  work_sessions: true
+  decisions: true
+  role_snapshots: true
+  tool_calls: true
   context_packs: true
   model_calls: true
   sandbox_smoke: true

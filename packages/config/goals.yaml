@@ -2,12 +2,43 @@ statuses:
   - not_started
   - in_progress
   - blocked
+  - needs_input
+  - needs_review
+  - needs_arbitration
   - validated
+  - rejected
+  - superseded
+  - cancelled
 priorities:
-  - low
-  - medium
-  - high
-  - critical
+  - required
+  - recommended
+  - optional
+  - experimental
+allowed_transitions:
+  not_started:
+    - in_progress
+    - cancelled
+  in_progress:
+    - blocked
+    - needs_input
+    - needs_review
+    - cancelled
+  blocked:
+    - in_progress
+    - needs_input
+  needs_input:
+    - in_progress
+    - cancelled
+  needs_review:
+    - validated
+    - rejected
+    - needs_arbitration
+  needs_arbitration:
+    - in_progress
+    - validated
+  validated:
+    - superseded
 validation:
   require_global_goal: true
-  allow_nested_goals: false
+  allow_nested_goals: true
+  deterministic_review_ready: true

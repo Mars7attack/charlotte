@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/schemas/decision.schema.json",
+  "title": "Decision Packet",
+  "type": "object",
+  "required": [
+    "id",
+    "run_id",
+    "title",
+    "description",
+    "status",
+    "decision_type",
+    "owner_agent_id",
+    "rationale",
+    "alternatives_considered",
+    "payload"
+  ],
+  "properties": {
+    "id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "workflow_action_id": { "type": ["string", "null"] },
+    "goal_id": { "type": ["string", "null"] },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "status": { "type": "string" },
+    "decision_type": { "type": "string" },
+    "owner_agent_id": { "type": "string" },
+    "rationale": { "type": "string" },
+    "alternatives_considered": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "payload": { "type": "object" },
+    "supersedes_decision_id": { "type": ["string", "null"] },
+    "created_at": { "type": ["string", "null"] },
+    "validated_at": { "type": ["string", "null"] }
+  },
+  "additionalProperties": true
+}

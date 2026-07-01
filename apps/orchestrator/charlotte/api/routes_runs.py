@@ -10,23 +10,30 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from charlotte.agents.project_director import ensure_project_director_agent
+from charlotte.config.settings import get_settings
+from charlotte.goals.engine import GoalEngine
 from charlotte.persistence.db import get_db_session
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
     CapabilityGrant,
     ContextPack,
+    Decision,
     Event,
     EventType,
     Goal,
     GoalPriority,
-    GoalStatus,
-    GoalStatusHistory,
     KnowledgeAtom,
     ModelCall,
+    RoleSnapshot,
     Run,
     RunStatus,
     SandboxSession,
     SecondBrainUpdate,
+    ToolCall,
+    Trigger,
+    WorkflowAction,
+    WorkSession,
 )
 from charlotte.workers.jobs import start_run
 
@@ -36,7 +43,7 @@ router = APIRouter(prefix="/runs", tags=["runs"])
 class RunCreateRequest(BaseModel):
     title: str = Field(min_length=3, max_length=255)
     initial_prompt: str = Field(min_length=10)
-    mode: str = "lab"
+    mode: str = "goal_control_plane"
     budget_tokens: int | None = None
     budget_cost: Decimal | None = None
     budget_time_seconds: int | None = None
@@ -57,15 +64,25 @@ def model_to_dict(model: Any) -> dict[str, Any]:
 
 @router.post("", response_model=RunCreateResponse, status_code=status.HTTP_202_ACCEPTED)
 def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_session)) -> RunCreateResponse:
+    settings = get_settings()
     event_store = EventStore(session)
-    global_goal = f"Bootstrap an observable Charlotte run for '{payload.title}'."
+    project_director = ensure_project_director_agent(session, settings)
+    is_bootstrap = payload.mode == "bootstrap_observable"
+    global_goal = (
+        f"Bootstrap an observable Charlotte run for '{payload.title}'."
+        if is_bootstrap
+        else f"Drive a goal-oriented Charlotte control-plane run for '{payload.title}'."
+    )
     run = Run(
         title=payload.title,
         initial_prompt=payload.initial_prompt,
         mode=payload.mode,
         status=RunStatus.CREATED,
         global_goal=global_goal,
-        config={"phase": "01", "graph": "bootstrap_observable_run"},
+        config={
+            "phase": "02",
+            "graph_mode": "bootstrap_observable" if is_bootstrap else "goal_control_plane",
+        },
         budget_tokens=payload.budget_tokens,
         budget_cost=payload.budget_cost,
         budget_time_seconds=payload.budget_time_seconds,
@@ -73,28 +90,21 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
     session.add(run)
     session.flush()
 
-    goal = Goal(
+    goal_engine = GoalEngine(session=session, settings=settings, event_store=event_store)
+    goal = goal_engine.create_goal(
         run_id=run.id,
-        title="Bootstrap observable run",
+        title="Bootstrap observable run" if is_bootstrap else "Global goal",
         description=global_goal,
-        status=GoalStatus.NOT_STARTED,
-        priority=GoalPriority.HIGH,
-        participants=["project_director"],
-        validation_criteria={"must_observe": ["timeline", "model_call", "sandbox_smoke", "memory_smoke"]},
-        blockers=[],
         created_by="api.post_runs",
+        priority=GoalPriority.REQUIRED,
+        participants=["project_director"],
+        validation_criteria={
+            "must_observe": ["timeline", "model_call", "sandbox_smoke", "memory_smoke"],
+            "manual_review_required": not is_bootstrap,
+        },
+        blockers=[],
+        owner_agent_id=project_director.id,
     )
-    session.add(goal)
-    session.flush()
-
-    history = GoalStatusHistory(
-        goal_id=goal.id,
-        previous_status=None,
-        new_status=GoalStatus.NOT_STARTED,
-        reason="global goal created",
-        changed_by="api.post_runs",
-    )
-    session.add(history)
     event_store.append_event(
         run_id=run.id,
         source_type="run",
@@ -102,14 +112,6 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
         event_type=EventType.RUN_CREATED,
         summary="Run created and enqueued.",
         payload={"run_id": run.id, "title": run.title},
-    )
-    event_store.append_event(
-        run_id=run.id,
-        source_type="goal",
-        source_id=goal.id,
-        event_type=EventType.GOAL_CREATED,
-        summary="Global goal created.",
-        payload={"goal_id": goal.id, "status": goal.status.value},
     )
     session.commit()
 
@@ -131,6 +133,12 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
             selectinload(Run.capability_grants),
             selectinload(Run.knowledge_atoms),
             selectinload(Run.second_brain_updates),
+            selectinload(Run.triggers),
+            selectinload(Run.workflow_actions),
+            selectinload(Run.work_sessions),
+            selectinload(Run.decisions),
+            selectinload(Run.role_snapshots),
+            selectinload(Run.tool_calls),
         )
     )
     if not run:
@@ -144,6 +152,12 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
         "model_call_count": len(run.model_calls),
         "sandbox_session_count": len(run.sandbox_sessions),
         "knowledge_atom_count": len(run.knowledge_atoms),
+        "trigger_count": len(run.triggers),
+        "workflow_action_count": len(run.workflow_actions),
+        "work_session_count": len(run.work_sessions),
+        "decision_count": len(run.decisions),
+        "role_snapshot_count": len(run.role_snapshots),
+        "tool_call_count": len(run.tool_calls),
     }
 
 

@@ -22,40 +22,62 @@ enum AgentSessionStatus {
 }
 
 enum GoalStatus {
-  NOT_STARTED @map("not_started")
-  IN_PROGRESS @map("in_progress")
-  BLOCKED     @map("blocked")
-  VALIDATED   @map("validated")
+  NOT_STARTED       @map("not_started")
+  IN_PROGRESS       @map("in_progress")
+  BLOCKED           @map("blocked")
+  NEEDS_INPUT       @map("needs_input")
+  NEEDS_REVIEW      @map("needs_review")
+  NEEDS_ARBITRATION @map("needs_arbitration")
+  VALIDATED         @map("validated")
+  REJECTED          @map("rejected")
+  SUPERSEDED        @map("superseded")
+  CANCELLED         @map("cancelled")
 }
 
 enum GoalPriority {
-  LOW      @map("low")
-  MEDIUM   @map("medium")
-  HIGH     @map("high")
-  CRITICAL @map("critical")
+  REQUIRED     @map("required")
+  RECOMMENDED  @map("recommended")
+  OPTIONAL     @map("optional")
+  EXPERIMENTAL @map("experimental")
 }
 
 enum EventType {
-  RUN_CREATED                  @map("run_created")
-  GOAL_CREATED                 @map("goal_created")
-  RUN_STARTED                  @map("run_started")
-  GOAL_STATUS_CHANGED          @map("goal_status_changed")
-  CONTEXT_PACK_CREATED         @map("context_pack_created")
-  MODEL_ROUTED                 @map("model_routed")
-  AGENT_STARTED                @map("agent_started")
-  MODEL_CALL_STARTED           @map("model_call_started")
-  MODEL_CALL_COMPLETED         @map("model_call_completed")
-  MODEL_CALL_FAILED            @map("model_call_failed")
-  AGENT_COMPLETED              @map("agent_completed")
-  SANDBOX_SESSION_STARTED      @map("sandbox_session_started")
-  CAPABILITY_GRANT_CREATED     @map("capability_grant_created")
-  SANDBOX_COMMAND_EXECUTED     @map("sandbox_command_executed")
-  KNOWLEDGE_ATOM_CREATED       @map("knowledge_atom_created")
-  SECOND_BRAIN_UPDATE_CREATED  @map("second_brain_update_created")
-  SECOND_BRAIN_UPDATE_SKIPPED  @map("second_brain_update_skipped")
-  METRICS_SNAPSHOT_CREATED     @map("metrics_snapshot_created")
-  RUN_COMPLETED                @map("run_completed")
-  RUN_FAILED                   @map("run_failed")
+  RUN_CREATED                 @map("run_created")
+  GOAL_CREATED                @map("goal_created")
+  GOAL_CHILD_CREATED          @map("goal_child_created")
+  RUN_STARTED                 @map("run_started")
+  GOAL_STATUS_CHANGED         @map("goal_status_changed")
+  GOAL_BLOCKER_ADDED          @map("goal_blocker_added")
+  CONTEXT_PACK_CREATED        @map("context_pack_created")
+  MODEL_ROUTED                @map("model_routed")
+  AGENT_STARTED               @map("agent_started")
+  MODEL_CALL_STARTED          @map("model_call_started")
+  MODEL_CALL_COMPLETED        @map("model_call_completed")
+  MODEL_CALL_FAILED           @map("model_call_failed")
+  AGENT_COMPLETED             @map("agent_completed")
+  SANDBOX_SESSION_STARTED     @map("sandbox_session_started")
+  CAPABILITY_GRANT_CREATED    @map("capability_grant_created")
+  SANDBOX_COMMAND_EXECUTED    @map("sandbox_command_executed")
+  KNOWLEDGE_ATOM_CREATED      @map("knowledge_atom_created")
+  SECOND_BRAIN_UPDATE_CREATED @map("second_brain_update_created")
+  SECOND_BRAIN_UPDATE_SKIPPED @map("second_brain_update_skipped")
+  TRIGGER_CREATED             @map("trigger_created")
+  TRIGGER_RESOLVED            @map("trigger_resolved")
+  WORKFLOW_ACTION_CREATED     @map("workflow_action_created")
+  WORKFLOW_ACTION_STARTED     @map("workflow_action_started")
+  WORKFLOW_ACTION_COMPLETED   @map("workflow_action_completed")
+  WORKFLOW_ACTION_FAILED      @map("workflow_action_failed")
+  WORKFLOW_ACTION_SKIPPED     @map("workflow_action_skipped")
+  WORK_SESSION_STARTED        @map("work_session_started")
+  WORK_SESSION_COMPLETED      @map("work_session_completed")
+  DECISION_PROPOSED           @map("decision_proposed")
+  ROLE_SNAPSHOT_CREATED       @map("role_snapshot_created")
+  TOOL_CALLED                 @map("tool_called")
+  CONTROL_LOOP_COMPLETED      @map("control_loop_completed")
+  CONTROL_LOOP_PAUSED         @map("control_loop_paused")
+  METRICS_SNAPSHOT_CREATED    @map("metrics_snapshot_created")
+  RUN_COMPLETED               @map("run_completed")
+  RUN_FAILED                  @map("run_failed")
 }
 
 enum ContextPackType {
@@ -108,50 +130,141 @@ enum SecondBrainUpdateStatus {
   FAILED  @map("failed")
 }
 
+enum TriggerType {
+  GOAL_BLOCKED                 @map("goal_blocked")
+  GOAL_READY_FOR_REVIEW        @map("goal_ready_for_review")
+  GOAL_NEEDS_ARBITRATION       @map("goal_needs_arbitration")
+  DECISION_PROPOSED            @map("decision_proposed")
+  ALL_REQUIRED_GOALS_VALIDATED @map("all_required_goals_validated")
+}
+
+enum TriggerStatus {
+  OPEN     @map("open")
+  RESOLVED @map("resolved")
+  IGNORED  @map("ignored")
+  FAILED   @map("failed")
+}
+
+enum WorkflowActionType {
+  WORK_SESSION          @map("work_session")
+  REVIEW_TASK           @map("review_task")
+  DECISION_ARBITRATION  @map("decision_arbitration")
+  RUN_FINALIZATION      @map("run_finalization")
+  SUBAGENT_TASK         @map("subagent_task")
+  CROSS_TEAM_DISCUSSION @map("cross_team_discussion")
+  RESEARCH_TASK         @map("research_task")
+  REPO_EXPLORATION      @map("repo_exploration")
+  PROTOTYPE_TASK        @map("prototype_task")
+  CONTEXT_COMPRESSION   @map("context_compression")
+  SECOND_BRAIN_UPDATE   @map("second_brain_update")
+}
+
+enum WorkflowActionStatus {
+  PENDING   @map("pending")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+  CANCELLED @map("cancelled")
+  SKIPPED   @map("skipped")
+}
+
+enum WorkSessionStatus {
+  CREATED   @map("created")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+  CANCELLED @map("cancelled")
+}
+
+enum DecisionStatus {
+  PROPOSED   @map("proposed")
+  VALIDATED  @map("validated")
+  REJECTED   @map("rejected")
+  SUPERSEDED @map("superseded")
+  DEPRECATED @map("deprecated")
+}
+
+enum DecisionType {
+  PRODUCT      @map("product")
+  TECHNICAL    @map("technical")
+  MARKETING    @map("marketing")
+  ARCHITECTURE @map("architecture")
+  WORKFLOW     @map("workflow")
+  SANDBOX      @map("sandbox")
+  CONTEXT      @map("context")
+  SECOND_BRAIN @map("second_brain")
+}
+
+enum RoleSnapshotRole {
+  PROJECT_DIRECTOR @map("project_director")
+  CONTROL_PLANE    @map("control_plane")
+}
+
+enum ToolCallStatus {
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
+enum GraphCheckpointStatus {
+  ENTERED   @map("entered")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+}
+
 model Run {
-  id                String                @id @default(uuid()) @db.Uuid
-  title             String
-  initialPrompt     String                @map("initial_prompt")
-  mode              String
-  status            RunStatus
-  globalGoal        String                @map("global_goal")
-  config            Json
-  startedAt         DateTime?             @map("started_at")
-  endedAt           DateTime?             @map("ended_at")
-  budgetTokens      Int?                  @map("budget_tokens")
-  budgetCost        Decimal?              @map("budget_cost") @db.Decimal(10, 4)
-  budgetTimeSeconds Int?                  @map("budget_time_seconds")
-  finalSummary      String?               @map("final_summary")
-  stopReason        String?               @map("stop_reason")
-  createdAt         DateTime              @default(now()) @map("created_at")
-  updatedAt         DateTime              @updatedAt @map("updated_at")
-  goals             Goal[]
-  events            Event[]
-  contextPacks      ContextPack[]
-  modelCalls        ModelCall[]
-  metricsSnapshots  MetricsSnapshot[]
-  sandboxSessions   SandboxSession[]
-  capabilityGrants  CapabilityGrant[]
-  knowledgeAtoms    KnowledgeAtom[]
+  id                 String               @id @default(uuid()) @db.Uuid
+  title              String
+  initialPrompt      String               @map("initial_prompt")
+  mode               String
+  status             RunStatus
+  globalGoal         String               @map("global_goal")
+  config             Json
+  startedAt          DateTime?            @map("started_at")
+  endedAt            DateTime?            @map("ended_at")
+  budgetTokens       Int?                 @map("budget_tokens")
+  budgetCost         Decimal?             @map("budget_cost") @db.Decimal(10, 4)
+  budgetTimeSeconds  Int?                 @map("budget_time_seconds")
+  finalSummary       String?              @map("final_summary")
+  stopReason         String?              @map("stop_reason")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  goals              Goal[]
+  events             Event[]
+  contextPacks       ContextPack[]
+  modelCalls         ModelCall[]
+  metricsSnapshots   MetricsSnapshot[]
+  sandboxSessions    SandboxSession[]
+  capabilityGrants   CapabilityGrant[]
+  knowledgeAtoms     KnowledgeAtom[]
   secondBrainUpdates SecondBrainUpdate[]
-  agentSessions     AgentSession[]
+  agentSessions      AgentSession[]
+  triggers           Trigger[]
+  workflowActions    WorkflowAction[]
+  workSessions       WorkSession[]
+  decisions          Decision[]
+  roleSnapshots      RoleSnapshot[]
+  toolCalls          ToolCall[]
+  graphCheckpoints   GraphCheckpoint[]
 
   @@map("runs")
 }
 
 model Agent {
-  id           String         @id @default(uuid()) @db.Uuid
-  slug         String         @unique
-  label        String
-  role         String
-  isActive     Boolean        @default(true) @map("is_active")
-  config       Json
-  createdAt    DateTime       @default(now()) @map("created_at")
-  updatedAt    DateTime       @updatedAt @map("updated_at")
-  sessions     AgentSession[]
-  ownedGoals   Goal[]         @relation("GoalOwner")
-  contextPacks ContextPack[]
-  atoms        KnowledgeAtom[] @relation("KnowledgeAtomAuthor")
+  id                 String          @id @default(uuid()) @db.Uuid
+  slug               String          @unique
+  label              String
+  role               String
+  isActive           Boolean         @default(true) @map("is_active")
+  config             Json
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+  sessions           AgentSession[]
+  ownedGoals         Goal[]          @relation("GoalOwner")
+  contextPacks       ContextPack[]
+  atoms              KnowledgeAtom[] @relation("KnowledgeAtomAuthor")
+  ownedWorkSessions  WorkSession[]   @relation("WorkSessionOwner")
+  ownedDecisions     Decision[]      @relation("DecisionOwner")
 
   @@map("agents")
 }
@@ -171,33 +284,38 @@ model AgentSession {
   modelCalls  ModelCall[]
   sandboxes   SandboxSession[]
   grants      CapabilityGrant[]
+  toolCalls   ToolCall[]
 
   @@map("agent_sessions")
 }
 
 model Goal {
-  id                 String             @id @default(uuid()) @db.Uuid
-  runId              String             @map("run_id") @db.Uuid
-  parentGoalId       String?            @map("parent_goal_id") @db.Uuid
+  id                 String               @id @default(uuid()) @db.Uuid
+  runId              String               @map("run_id") @db.Uuid
+  parentGoalId       String?              @map("parent_goal_id") @db.Uuid
   title              String
   description        String
   status             GoalStatus
   priority           GoalPriority
-  ownerAgentId       String?            @map("owner_agent_id") @db.Uuid
+  ownerAgentId       String?              @map("owner_agent_id") @db.Uuid
   participants       Json
-  validationCriteria Json               @map("validation_criteria")
+  validationCriteria Json                 @map("validation_criteria")
   blockers           Json
-  createdBy          String             @map("created_by")
-  createdAt          DateTime           @default(now()) @map("created_at")
-  updatedAt          DateTime           @updatedAt @map("updated_at")
-  validatedAt        DateTime?          @map("validated_at")
-  run                Run                @relation(fields: [runId], references: [id], onDelete: Cascade)
-  parentGoal         Goal?              @relation("GoalTree", fields: [parentGoalId], references: [id])
-  childGoals         Goal[]             @relation("GoalTree")
-  ownerAgent         Agent?             @relation("GoalOwner", fields: [ownerAgentId], references: [id])
+  createdBy          String               @map("created_by")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+  validatedAt        DateTime?            @map("validated_at")
+  run                Run                  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  parentGoal         Goal?                @relation("GoalTree", fields: [parentGoalId], references: [id])
+  childGoals         Goal[]               @relation("GoalTree")
+  ownerAgent         Agent?               @relation("GoalOwner", fields: [ownerAgentId], references: [id])
   statusHistory      GoalStatusHistory[]
   contextPacks       ContextPack[]
+  workSessions       WorkSession[]
+  decisions          Decision[]
 
+  @@index([runId, status, createdAt])
+  @@index([parentGoalId])
   @@map("goals")
 }
 
@@ -211,20 +329,23 @@ model GoalStatusHistory {
   createdAt      DateTime    @default(now()) @map("created_at")
   goal           Goal        @relation(fields: [goalId], references: [id], onDelete: Cascade)
 
+  @@index([goalId, createdAt])
   @@map("goal_status_history")
 }
 
 model Event {
-  id         String    @id @default(uuid()) @db.Uuid
-  runId      String    @map("run_id") @db.Uuid
-  sourceType String    @map("source_type")
-  sourceId   String?   @map("source_id")
-  eventType  EventType @map("event_type")
-  summary    String
-  payload    Json
-  createdAt  DateTime  @default(now()) @map("created_at")
-  run        Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  id             String    @id @default(uuid()) @db.Uuid
+  runId          String    @map("run_id") @db.Uuid
+  sourceType     String    @map("source_type")
+  sourceId       String?   @map("source_id")
+  eventType      EventType @map("event_type")
+  summary        String
+  payload        Json
+  createdAt      DateTime  @default(now()) @map("created_at")
+  run            Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  triggerSources Trigger[] @relation("TriggerSourceEvent")
 
+  @@index([runId, createdAt])
   @@map("events")
 }
 
@@ -243,6 +364,7 @@ model ContextPack {
   agent         Agent?          @relation(fields: [agentId], references: [id])
   goal          Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
 
+  @@index([runId, createdAt])
   @@map("context_packs")
 }
 
@@ -263,6 +385,7 @@ model ModelCall {
   run            Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
   agentSession   AgentSession    @relation(fields: [agentSessionId], references: [id], onDelete: Cascade)
 
+  @@index([runId, createdAt])
   @@map("model_calls")
 }
 
@@ -277,6 +400,7 @@ model MetricsSnapshot {
   createdAt    DateTime @default(now()) @map("created_at")
   run          Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
 
+  @@index([runId, createdAt])
   @@map("metrics_snapshots")
 }
 
@@ -315,18 +439,18 @@ model SandboxCommand {
 }
 
 model CapabilityGrant {
-  id                  String                @id @default(uuid()) @db.Uuid
-  runId               String                @map("run_id") @db.Uuid
-  agentSessionId      String?               @map("agent_session_id") @db.Uuid
-  workflowActionId    String?               @map("workflow_action_id") @db.Uuid
-  requestedCapabilities Json                @map("requested_capabilities")
-  grantedCapabilities Json                  @map("granted_capabilities")
-  deniedCapabilities  Json                  @map("denied_capabilities")
-  reason              String
-  status              CapabilityGrantStatus
-  createdAt           DateTime              @default(now()) @map("created_at")
-  run                 Run                   @relation(fields: [runId], references: [id], onDelete: Cascade)
-  agentSession        AgentSession?         @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+  id                    String                @id @default(uuid()) @db.Uuid
+  runId                 String                @map("run_id") @db.Uuid
+  agentSessionId        String?               @map("agent_session_id") @db.Uuid
+  workflowActionId      String?               @map("workflow_action_id") @db.Uuid
+  requestedCapabilities Json                  @map("requested_capabilities")
+  grantedCapabilities   Json                  @map("granted_capabilities")
+  deniedCapabilities    Json                  @map("denied_capabilities")
+  reason                String
+  status                CapabilityGrantStatus
+  createdAt             DateTime              @default(now()) @map("created_at")
+  run                   Run                   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  agentSession          AgentSession?         @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
 
   @@map("capability_grants")
 }
@@ -363,4 +487,159 @@ model SecondBrainUpdate {
   run               Run                     @relation(fields: [runId], references: [id], onDelete: Cascade)
 
   @@map("second_brain_updates")
+}
+
+model Trigger {
+  id            String         @id @default(uuid()) @db.Uuid
+  runId         String         @map("run_id") @db.Uuid
+  sourceEventId String?        @map("source_event_id") @db.Uuid
+  triggerType   TriggerType    @map("trigger_type")
+  sourceType    String         @map("source_type")
+  sourceId      String         @map("source_id")
+  dedupeKey     String         @map("dedupe_key")
+  status        TriggerStatus
+  reason        String
+  payload       Json
+  createdAt     DateTime       @default(now()) @map("created_at")
+  resolvedAt    DateTime?      @map("resolved_at")
+  run           Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  sourceEvent   Event?         @relation("TriggerSourceEvent", fields: [sourceEventId], references: [id], onDelete: SetNull)
+  actions       WorkflowAction[]
+
+  @@unique([runId, triggerType, sourceType, sourceId, dedupeKey])
+  @@index([runId, status, createdAt])
+  @@map("triggers")
+}
+
+model WorkflowAction {
+  id           String               @id @default(uuid()) @db.Uuid
+  runId        String               @map("run_id") @db.Uuid
+  triggerId    String?              @map("trigger_id") @db.Uuid
+  dedupeKey    String               @map("dedupe_key")
+  actionType   WorkflowActionType   @map("action_type")
+  requestedBy  String               @map("requested_by")
+  assignedTo   String?              @map("assigned_to")
+  status       WorkflowActionStatus
+  reason       String
+  inputPayload Json                 @map("input_payload")
+  outputPayload Json?               @map("output_payload")
+  startedAt    DateTime?            @map("started_at")
+  endedAt      DateTime?            @map("ended_at")
+  createdAt    DateTime             @default(now()) @map("created_at")
+  run          Run                  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  trigger      Trigger?             @relation(fields: [triggerId], references: [id], onDelete: SetNull)
+  workSessions WorkSession[]
+  decisions    Decision[]
+  toolCalls    ToolCall[]
+
+  @@unique([triggerId, actionType, dedupeKey])
+  @@index([runId, status, createdAt])
+  @@map("workflow_actions")
+}
+
+model WorkSession {
+  id               String            @id @default(uuid()) @db.Uuid
+  runId            String            @map("run_id") @db.Uuid
+  workflowActionId String?           @map("workflow_action_id") @db.Uuid
+  ownerAgentId     String            @map("owner_agent_id") @db.Uuid
+  goalId           String            @map("goal_id") @db.Uuid
+  title            String
+  status           WorkSessionStatus
+  summary          String
+  startedAt        DateTime?         @map("started_at")
+  endedAt          DateTime?         @map("ended_at")
+  rollupReport     Json              @map("rollup_report")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  run              Run               @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowAction   WorkflowAction?   @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  ownerAgent       Agent             @relation("WorkSessionOwner", fields: [ownerAgentId], references: [id])
+  goal             Goal              @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([runId, status, createdAt])
+  @@map("work_sessions")
+}
+
+model Decision {
+  id                    String          @id @default(uuid()) @db.Uuid
+  runId                 String          @map("run_id") @db.Uuid
+  workflowActionId      String?         @map("workflow_action_id") @db.Uuid
+  goalId                String?         @map("goal_id") @db.Uuid
+  title                 String
+  description           String
+  status                DecisionStatus
+  decisionType          DecisionType    @map("decision_type")
+  ownerAgentId          String          @map("owner_agent_id") @db.Uuid
+  rationale             String
+  alternativesConsidered Json           @map("alternatives_considered")
+  payload               Json
+  supersedesDecisionId  String?         @map("supersedes_decision_id") @db.Uuid
+  createdAt             DateTime        @default(now()) @map("created_at")
+  validatedAt           DateTime?       @map("validated_at")
+  run                   Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowAction        WorkflowAction? @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  goal                  Goal?           @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  ownerAgent            Agent           @relation("DecisionOwner", fields: [ownerAgentId], references: [id])
+  supersedesDecision    Decision?       @relation("DecisionSupersession", fields: [supersedesDecisionId], references: [id], onDelete: SetNull)
+  supersededBy          Decision[]      @relation("DecisionSupersession")
+
+  @@index([runId, status, createdAt])
+  @@map("decisions")
+}
+
+model RoleSnapshot {
+  id                  String           @id @default(uuid()) @db.Uuid
+  runId               String           @map("run_id") @db.Uuid
+  role                RoleSnapshotRole
+  content             Json
+  tokenEstimate       Int              @map("token_estimate")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  supersedesSnapshotId String?         @map("supersedes_snapshot_id") @db.Uuid
+  run                 Run              @relation(fields: [runId], references: [id], onDelete: Cascade)
+  supersedesSnapshot  RoleSnapshot?    @relation("RoleSnapshotSupersession", fields: [supersedesSnapshotId], references: [id], onDelete: SetNull)
+  supersededBy        RoleSnapshot[]   @relation("RoleSnapshotSupersession")
+
+  @@index([runId, role, createdAt])
+  @@map("role_snapshots")
+}
+
+model ToolCall {
+  id               String         @id @default(uuid()) @db.Uuid
+  runId            String         @map("run_id") @db.Uuid
+  workflowActionId String?        @map("workflow_action_id") @db.Uuid
+  agentSessionId   String?        @map("agent_session_id") @db.Uuid
+  toolName         String         @map("tool_name")
+  inputPayload     Json           @map("input_payload")
+  outputSummary    String         @map("output_summary")
+  outputPayload    Json?          @map("output_payload")
+  status           ToolCallStatus
+  startedAt        DateTime?      @map("started_at")
+  endedAt          DateTime?      @map("ended_at")
+  durationMs       Int?           @map("duration_ms")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  run              Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowAction   WorkflowAction? @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  agentSession     AgentSession?  @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+
+  @@index([runId, status, createdAt])
+  @@map("tool_calls")
+}
+
+model GraphCheckpoint {
+  id               String                @id @default(uuid()) @db.Uuid
+  runId            String                @map("run_id") @db.Uuid
+  graphName        String                @map("graph_name")
+  nodeName         String                @map("node_name")
+  resumeNodeName   String                @map("resume_node_name")
+  sequenceNumber   Int                   @map("sequence_number")
+  checkpointStatus GraphCheckpointStatus @map("checkpoint_status")
+  statePayload     Json                  @map("state_payload")
+  errorPayload     Json?                 @map("error_payload")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  consumedAt       DateTime?             @map("consumed_at")
+  run              Run                   @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, graphName, sequenceNumber])
+  @@index([runId, graphName, createdAt])
+  @@index([runId, graphName, checkpointStatus, createdAt])
+  @@map("graph_checkpoints")
 }

@@ -13,6 +13,9 @@ from charlotte.agents.project_director import (
 )
 from charlotte.config.settings import Settings
 from charlotte.context.broker import ContextBroker
+from charlotte.control_plane import ActionDispatcher, RunCoordinator
+from charlotte.goals import GoalCreationSpec, GoalEngine, TriggerEngine
+from charlotte.graph.checkpoints import GraphCheckpointManager
 from charlotte.graph.state import RunGraphState
 from charlotte.llm.model_router import ModelRouter
 from charlotte.llm.openrouter import OpenRouterClient, OpenRouterProviderError
@@ -24,12 +27,14 @@ from charlotte.persistence.models import (
     CapabilityGrantStatus,
     EventType,
     Goal,
+    GoalPriority,
     GoalStatus,
-    GoalStatusHistory,
     KnowledgeAtom,
     KnowledgeAtomStatus,
     KnowledgeAtomType,
     MetricsSnapshot,
+    RoleSnapshot,
+    RoleSnapshotRole,
     Run,
     RunStatus,
     SandboxCommand,
@@ -39,6 +44,7 @@ from charlotte.persistence.models import (
     SecondBrainUpdate,
     SecondBrainUpdateStatus,
 )
+from charlotte.persistence.repositories import DecisionRepository, GoalRepository, RoleSnapshotRepository
 from charlotte.sandbox.manager import SandboxManager
 from charlotte.second_brain.atoms import build_run_candidate
 from charlotte.second_brain.store import SecondBrainStore
@@ -48,11 +54,12 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-class BootstrapObservableNodes:
+class BaseRunNodes:
     def __init__(self, *, session: Session, settings: Settings) -> None:
         self.session = session
         self.settings = settings
         self.event_store = EventStore(session)
+        self.checkpoints = GraphCheckpointManager(session)
         self.second_brain = SecondBrainStore(settings.second_brain_path)
         self.context_broker = ContextBroker(session, self.event_store, self.second_brain)
         self.model_router = ModelRouter(
@@ -63,10 +70,37 @@ class BootstrapObservableNodes:
         )
         self.project_director = ProjectDirectorAgent(settings=settings, model_router=self.model_router)
         self.sandbox_manager = SandboxManager(settings)
+        self.goal_repository = GoalRepository(session)
+        self.goal_engine = GoalEngine(
+            session=session,
+            settings=settings,
+            event_store=self.event_store,
+            repository=self.goal_repository,
+        )
+        self.trigger_engine = TriggerEngine(
+            session=session,
+            settings=settings,
+            event_store=self.event_store,
+            goal_repository=self.goal_repository,
+        )
+        self.run_coordinator = RunCoordinator(
+            session=session,
+            settings=settings,
+            event_store=self.event_store,
+            goal_engine=self.goal_engine,
+            goal_repository=self.goal_repository,
+        )
+        self.action_dispatcher = ActionDispatcher(
+            session=session,
+            event_store=self.event_store,
+            goal_engine=self.goal_engine,
+            goal_repository=self.goal_repository,
+        )
+        self.role_snapshot_repository = RoleSnapshotRepository(session)
+        self.decision_repository = DecisionRepository(session)
 
-    def load_run(self, state: RunGraphState) -> RunGraphState:
+    def load_run_common(self, state: RunGraphState, *, graph_name: str) -> RunGraphState:
         run = self._require_run(state["run_id"])
-        goal = self._require_global_goal(run.id)
         agent = ensure_project_director_agent(self.session, self.settings)
         self.second_brain.boot()
 
@@ -77,58 +111,27 @@ class BootstrapObservableNodes:
             source_type="worker",
             source_id=run.id,
             event_type=EventType.RUN_STARTED,
-            summary="Bootstrap observable run started.",
-            payload={"run_id": run.id, "graph": "bootstrap_observable_run"},
+            summary=f"{graph_name} started.",
+            payload={"run_id": run.id, "graph": graph_name},
         )
         self.session.commit()
         return {
             **state,
-            "goal_id": goal.id,
             "initial_prompt": run.initial_prompt,
             "agent_id": agent.id,
             "events_written": ["run_started"],
         }
 
-    def mark_goal_in_progress(self, state: RunGraphState) -> RunGraphState:
-        goal = self._require_goal(state["goal_id"])
-        previous_status = goal.status
-        goal.status = GoalStatus.IN_PROGRESS
-        history = GoalStatusHistory(
-            goal_id=goal.id,
-            previous_status=previous_status,
-            new_status=GoalStatus.IN_PROGRESS,
-            reason="bootstrap_observable_run started",
-            changed_by="graph.mark_goal_in_progress",
-        )
-        self.session.add(history)
-        self.event_store.append_event(
-            run_id=goal.run_id,
-            source_type="goal",
-            source_id=goal.id,
-            event_type=EventType.GOAL_STATUS_CHANGED,
-            summary="Global goal moved to in_progress.",
-            payload={
-                "goal_id": goal.id,
-                "previous_status": previous_status.value,
-                "new_status": goal.status.value,
-            },
-        )
+    def create_context_pack_for_goal(self, *, run: Run, goal: Goal, agent_id: str) -> str:
+        pack = self.context_broker.build_task_context_pack(run=run, goal=goal, agent_id=agent_id)
         self.session.commit()
-        return {**state}
+        return pack.id
 
-    def create_context_pack(self, state: RunGraphState) -> RunGraphState:
-        run = self._require_run(state["run_id"])
-        goal = self._require_goal(state["goal_id"])
-        pack = self.context_broker.build_task_context_pack(run=run, goal=goal, agent_id=state["agent_id"])
-        self.session.commit()
-        return {**state, "context_pack_id": pack.id}
-
-    def call_project_director(self, state: RunGraphState) -> RunGraphState:
-        run = self._require_run(state["run_id"])
-        pack = self._require_context_pack(state["context_pack_id"])
+    def call_project_director_for_goal(self, *, run: Run, goal: Goal, agent_id: str, context_pack_id: str) -> dict[str, str]:
+        pack = self._require_context_pack(context_pack_id)
         agent_session = AgentSession(
             run_id=run.id,
-            agent_id=state["agent_id"],
+            agent_id=agent_id,
             status=AgentSessionStatus.RUNNING,
             started_at=now_utc(),
         )
@@ -140,14 +143,14 @@ class BootstrapObservableNodes:
             source_id=agent_session.id,
             event_type=EventType.AGENT_STARTED,
             summary="Project Director agent started.",
-            payload={"agent_session_id": agent_session.id, "agent_slug": PROJECT_DIRECTOR_SLUG},
+            payload={"agent_session_id": agent_session.id, "agent_slug": PROJECT_DIRECTOR_SLUG, "goal_id": goal.id},
         )
         self.session.flush()
 
         try:
             result = self.project_director.run(
                 run_id=run.id,
-                agent_id=state["agent_id"],
+                agent_id=agent_id,
                 agent_session_id=agent_session.id,
                 initial_prompt=run.initial_prompt,
                 context_pack=pack.content,
@@ -158,7 +161,7 @@ class BootstrapObservableNodes:
             agent_session.summary = str(exc)
             self.fail_run(
                 run_id=run.id,
-                goal_id=state["goal_id"],
+                goal_id=goal.id,
                 reason="openrouter_error",
                 error_payload=exc.payload,
             )
@@ -169,7 +172,7 @@ class BootstrapObservableNodes:
             agent_session.summary = str(exc)
             self.fail_run(
                 run_id=run.id,
-                goal_id=state["goal_id"],
+                goal_id=goal.id,
                 reason="graph_error",
                 error_payload={"message": str(exc)},
             )
@@ -184,11 +187,10 @@ class BootstrapObservableNodes:
             source_id=agent_session.id,
             event_type=EventType.AGENT_COMPLETED,
             summary="Project Director agent completed.",
-            payload={"agent_session_id": agent_session.id, "model_call_id": result.model_call_id},
+            payload={"agent_session_id": agent_session.id, "model_call_id": result.model_call_id, "goal_id": goal.id},
         )
         self.session.commit()
         return {
-            **state,
             "agent_session_id": agent_session.id,
             "model_call_id": result.model_call_id,
             "model_output": result.content,
@@ -222,7 +224,7 @@ class BootstrapObservableNodes:
             requested_capabilities=["run_shell"],
             granted_capabilities=["run_shell"],
             denied_capabilities=[],
-            reason="Phase 01 local sandbox smoke allowlist",
+            reason="Local sandbox smoke allowlist",
             status=CapabilityGrantStatus.GRANTED,
         )
         self.session.add(capability_grant)
@@ -253,9 +255,11 @@ class BootstrapObservableNodes:
         finally:
             session_record.ended_at = now_utc()
 
+        allowed_commands = self.settings.sandbox_config.get("allowed_commands", [])
+        default_command = " ".join(allowed_commands[0]) if allowed_commands else "sandbox-smoke"
         command = SandboxCommand(
             sandbox_session_id=session_record.id,
-            command=" ".join(self.settings.sandbox_config.get("allowed_commands", [])[0]),
+            command=default_command,
             status=status,
             exit_code=result.exit_code if result else -1,
             stdout_preview=result.stdout_preview if result else "",
@@ -378,8 +382,9 @@ class BootstrapObservableNodes:
         self.session.commit()
         return {**state, "knowledge_atom_id": atom.id, "second_brain_update_id": update.id}
 
-    def persist_metrics(self, state: RunGraphState) -> RunGraphState:
-        run = self._require_run(state["run_id"])
+    def persist_metrics_snapshot(self, run_id: str, *, extra_payload: dict[str, Any]) -> MetricsSnapshot:
+        run = self._require_run(run_id)
+        self.session.refresh(run)
         tokens_in = sum(call.input_tokens or 0 for call in run.model_calls)
         tokens_out = sum(call.output_tokens or 0 for call in run.model_calls)
         latency_total = sum(call.latency_ms or 0 for call in run.model_calls) or None
@@ -392,6 +397,7 @@ class BootstrapObservableNodes:
                 "model_calls": len(run.model_calls),
                 "sandbox_sessions": len(run.sandbox_sessions),
                 "knowledge_atoms": len(run.knowledge_atoms),
+                **extra_payload,
             },
         )
         self.session.add(snapshot)
@@ -402,50 +408,32 @@ class BootstrapObservableNodes:
             source_id=snapshot.id,
             event_type=EventType.METRICS_SNAPSHOT_CREATED,
             summary="Run metrics snapshot persisted.",
-            payload={"tokens_in": tokens_in, "tokens_out": tokens_out, "latency_ms": latency_total},
+            payload={"tokens_in": tokens_in, "tokens_out": tokens_out, "latency_ms": latency_total, **extra_payload},
         )
         self.session.commit()
-        return {**state}
+        return snapshot
 
-    def finish_run(self, state: RunGraphState) -> RunGraphState:
-        run = self._require_run(state["run_id"])
-        goal = self._require_goal(state["goal_id"])
-        run.status = RunStatus.COMPLETED
-        run.ended_at = now_utc()
-        run.final_summary = state.get("model_output")
-        goal_previous_status = goal.status
-        goal.status = GoalStatus.VALIDATED
-        goal.validated_at = now_utc()
-        history = GoalStatusHistory(
-            goal_id=goal.id,
-            previous_status=goal_previous_status,
-            new_status=GoalStatus.VALIDATED,
-            reason="bootstrap_observable_run finished successfully",
-            changed_by="graph.finish_run",
+    def create_role_snapshot(self, *, run_id: str, role: RoleSnapshotRole, content: dict[str, Any]) -> RoleSnapshot:
+        previous = self.role_snapshot_repository.latest_for_role(run_id, role)
+        snapshot = RoleSnapshot(
+            run_id=run_id,
+            role=role,
+            content=content,
+            token_estimate=max(1, len(str(content)) // 4),
+            supersedes_snapshot_id=previous.id if previous else None,
         )
-        self.session.add(history)
+        self.session.add(snapshot)
+        self.session.flush()
         self.event_store.append_event(
-            run_id=run.id,
-            source_type="goal",
-            source_id=goal.id,
-            event_type=EventType.GOAL_STATUS_CHANGED,
-            summary="Global goal validated.",
-            payload={
-                "goal_id": goal.id,
-                "previous_status": goal_previous_status.value,
-                "new_status": GoalStatus.VALIDATED.value,
-            },
-        )
-        self.event_store.append_event(
-            run_id=run.id,
-            source_type="graph",
-            source_id=run.id,
-            event_type=EventType.RUN_COMPLETED,
-            summary="Bootstrap observable run completed.",
-            payload={"run_id": run.id},
+            run_id=run_id,
+            source_type="role_snapshot",
+            source_id=snapshot.id,
+            event_type=EventType.ROLE_SNAPSHOT_CREATED,
+            summary=f"Role snapshot created for {role.value}.",
+            payload={"role_snapshot_id": snapshot.id, "role": role.value, "supersedes_snapshot_id": snapshot.supersedes_snapshot_id},
         )
         self.session.commit()
-        return {**state}
+        return snapshot
 
     def fail_run(
         self,
@@ -459,35 +447,25 @@ class BootstrapObservableNodes:
         run.status = RunStatus.FAILED
         run.stop_reason = reason
         run.ended_at = now_utc()
+        goal_block_error: str | None = None
         if goal_id:
             goal = self._require_goal(goal_id)
-            if goal.status != GoalStatus.VALIDATED:
-                previous_status = goal.status
-                goal.status = GoalStatus.BLOCKED
-                self.session.add(
-                    GoalStatusHistory(
+            if goal.status != GoalStatus.VALIDATED and goal.status != GoalStatus.BLOCKED:
+                try:
+                    self.goal_engine.block_goal(
                         goal_id=goal.id,
-                        previous_status=previous_status,
-                        new_status=GoalStatus.BLOCKED,
                         reason=f"Run failed: {reason}",
                         changed_by="graph.fail_run",
                     )
-                )
-                self.event_store.append_event(
-                    run_id=run.id,
-                    source_type="goal",
-                    source_id=goal.id,
-                    event_type=EventType.GOAL_STATUS_CHANGED,
-                    summary="Global goal blocked because the run failed.",
-                    payload={"previous_status": previous_status.value, "new_status": GoalStatus.BLOCKED.value},
-                )
+                except Exception as exc:
+                    goal_block_error = str(exc)
         self.event_store.append_event(
             run_id=run.id,
             source_type="graph",
             source_id=run.id,
             event_type=EventType.RUN_FAILED,
-            summary="Bootstrap observable run failed.",
-            payload={"reason": reason, "error": error_payload},
+            summary="Run failed.",
+            payload={"reason": reason, "error": error_payload, "goal_block_error": goal_block_error},
         )
         self.session.commit()
 
@@ -504,7 +482,7 @@ class BootstrapObservableNodes:
         return goal
 
     def _require_global_goal(self, run_id: str) -> Goal:
-        goal = self.session.scalar(select(Goal).where(Goal.run_id == run_id).order_by(Goal.created_at.asc()))
+        goal = self.goal_repository.get_global_goal(run_id)
         if not goal:
             raise RuntimeError(f"No global goal found for run {run_id}.")
         return goal
@@ -516,3 +494,347 @@ class BootstrapObservableNodes:
         if not pack:
             raise RuntimeError(f"Context pack {context_pack_id} not found.")
         return pack
+
+    def _extract_candidate_goal_titles(self, model_output: str, initial_prompt: str) -> list[str]:
+        titles: list[str] = []
+        for raw_line in model_output.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("- "):
+                continue
+            candidate = line[2:].strip(" -")
+            if not candidate:
+                continue
+            if candidate.lower().startswith("main risk"):
+                continue
+            titles.append(candidate[:120])
+        if titles:
+            return titles[:3]
+
+        prompt_words = " ".join(initial_prompt.split()[:6]).strip()
+        prompt_stub = prompt_words or "the initial brief"
+        return [
+            f"Clarify core scope for {prompt_stub}",
+            f"Prepare implementation review for {prompt_stub}",
+            f"Document open risks for {prompt_stub}",
+        ]
+
+
+class BootstrapObservableNodes(BaseRunNodes):
+    def load_run(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        goal = self._require_global_goal(run.id)
+        loaded = self.load_run_common(state, graph_name="bootstrap_observable_run")
+        return {**loaded, "goal_id": goal.id}
+
+    def mark_goal_in_progress(self, state: RunGraphState) -> RunGraphState:
+        goal = self._require_goal(state["goal_id"])
+        if goal.status == GoalStatus.NOT_STARTED:
+            self.goal_engine.transition_goal(
+                goal_id=goal.id,
+                new_status=GoalStatus.IN_PROGRESS,
+                reason="bootstrap_observable_run started",
+                changed_by="graph.mark_goal_in_progress",
+            )
+            self.session.commit()
+        return {**state}
+
+    def create_context_pack(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        goal = self._require_goal(state["goal_id"])
+        pack_id = self.create_context_pack_for_goal(run=run, goal=goal, agent_id=state["agent_id"])
+        return {**state, "context_pack_id": pack_id}
+
+    def call_project_director(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        goal = self._require_goal(state["goal_id"])
+        result = self.call_project_director_for_goal(
+            run=run,
+            goal=goal,
+            agent_id=state["agent_id"],
+            context_pack_id=state["context_pack_id"],
+        )
+        return {**state, **result}
+
+    def persist_metrics(self, state: RunGraphState) -> RunGraphState:
+        self.persist_metrics_snapshot(
+            state["run_id"],
+            extra_payload={
+                "workflow_actions": 0,
+                "triggers": 0,
+                "work_sessions": 0,
+                "decisions": 0,
+                "tool_calls": 0,
+            },
+        )
+        return {**state}
+
+    def finish_run(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        goal = self._require_goal(state["goal_id"])
+        run.status = RunStatus.COMPLETED
+        run.ended_at = now_utc()
+        run.final_summary = state.get("model_output")
+        if goal.status != GoalStatus.VALIDATED:
+            if goal.status == GoalStatus.IN_PROGRESS:
+                self.goal_engine.transition_goal(
+                    goal_id=goal.id,
+                    new_status=GoalStatus.NEEDS_REVIEW,
+                    reason="bootstrap_observable_run ready for validation",
+                    changed_by="graph.finish_run",
+                )
+            self.goal_engine.transition_goal(
+                goal_id=goal.id,
+                new_status=GoalStatus.VALIDATED,
+                reason="bootstrap_observable_run finished successfully",
+                changed_by="graph.finish_run",
+            )
+        self.event_store.append_event(
+            run_id=run.id,
+            source_type="graph",
+            source_id=run.id,
+            event_type=EventType.RUN_COMPLETED,
+            summary="Bootstrap observable run completed.",
+            payload={"run_id": run.id},
+        )
+        self.session.commit()
+        return {**state}
+
+
+class GoalControlPlaneNodes(BaseRunNodes):
+    def load_run_state(self, state: RunGraphState) -> RunGraphState:
+        return self.load_run_common(state, graph_name="goal_control_plane_run")
+
+    def create_or_load_global_goal(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        goal = self.goal_repository.get_global_goal(run.id)
+        if goal is None:
+            goal = self.goal_engine.create_goal(
+                run_id=run.id,
+                title="Global goal",
+                description=run.global_goal,
+                created_by="graph.create_or_load_global_goal",
+                priority=GoalPriority.REQUIRED,
+                participants=[PROJECT_DIRECTOR_SLUG],
+                validation_criteria={"manual_review_required": True},
+                owner_agent_id=state["agent_id"],
+            )
+        if goal.status == GoalStatus.NOT_STARTED:
+            self.goal_engine.transition_goal(
+                goal_id=goal.id,
+                new_status=GoalStatus.IN_PROGRESS,
+                reason="goal control plane run started",
+                changed_by="graph.create_or_load_global_goal",
+            )
+        self.session.commit()
+        return {**state, "goal_id": goal.id}
+
+    def project_director_decompose_goals(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        goal = self._require_goal(state["goal_id"])
+        context_pack_id = self.create_context_pack_for_goal(run=run, goal=goal, agent_id=state["agent_id"])
+        result = self.call_project_director_for_goal(
+            run=run,
+            goal=goal,
+            agent_id=state["agent_id"],
+            context_pack_id=context_pack_id,
+        )
+        goal_titles = self._extract_candidate_goal_titles(result["model_output"], run.initial_prompt)
+        return {
+            **state,
+            "context_pack_id": context_pack_id,
+            "project_director_goal_titles": goal_titles,
+            **result,
+        }
+
+    def persist_child_goals(self, state: RunGraphState) -> RunGraphState:
+        parent_goal = self._require_goal(state["goal_id"])
+        goal_titles = state.get("project_director_goal_titles") or []
+        specs: list[GoalCreationSpec] = []
+        for index, title in enumerate(goal_titles):
+            if index == 0:
+                specs.append(
+                    GoalCreationSpec(
+                        title=title,
+                        description=f"Prepare a review-ready slice for {title}.",
+                        priority=GoalPriority.REQUIRED,
+                        participants=[PROJECT_DIRECTOR_SLUG],
+                        validation_criteria={
+                            "checklist": ["initial_outline"],
+                            "completed_checklist": ["initial_outline"],
+                            "manual_review_required": True,
+                        },
+                        owner_agent_id=state["agent_id"],
+                        initial_status=GoalStatus.IN_PROGRESS,
+                    )
+                )
+            elif index == 1:
+                specs.append(
+                    GoalCreationSpec(
+                        title=title,
+                        description=f"Investigate blocker and arbitration path for {title}.",
+                        priority=GoalPriority.REQUIRED,
+                        participants=[PROJECT_DIRECTOR_SLUG],
+                        blockers=[
+                            {
+                                "label": "Architecture decision required",
+                                "critical": True,
+                                "requires_arbitration": True,
+                            }
+                        ],
+                        owner_agent_id=state["agent_id"],
+                        initial_status=GoalStatus.IN_PROGRESS,
+                    )
+                )
+            else:
+                specs.append(
+                    GoalCreationSpec(
+                        title=title,
+                        description=f"Open a minimal work session to unblock {title}.",
+                        priority=GoalPriority.RECOMMENDED,
+                        participants=[PROJECT_DIRECTOR_SLUG],
+                        blockers=[{"label": "Need implementation pass", "critical": True}],
+                        owner_agent_id=state["agent_id"],
+                        initial_status=GoalStatus.IN_PROGRESS,
+                    )
+                )
+
+        created = self.goal_engine.create_child_goals(
+            parent_goal_id=parent_goal.id,
+            specs=specs,
+            created_by="graph.persist_child_goals",
+        )
+        self.session.commit()
+        child_goal_ids = [goal.id for goal in self.goal_repository.list_children(parent_goal.id)]
+        return {**state, "child_goal_ids": child_goal_ids}
+
+    def evaluate_goals(self, state: RunGraphState) -> RunGraphState:
+        transitions = self.goal_engine.evaluate_run_goals(
+            state["run_id"],
+            changed_by="graph.evaluate_goals",
+        )
+        self.session.commit()
+        return {**state, "events_written": [*(state.get("events_written") or []), f"goal_transitions:{len(transitions)}"]}
+
+    def derive_triggers(self, state: RunGraphState) -> RunGraphState:
+        result = self.trigger_engine.derive_for_run(state["run_id"])
+        self.session.commit()
+        return {**state, "trigger_ids": [trigger.id for trigger in result.created]}
+
+    def coordinate_actions(self, state: RunGraphState) -> RunGraphState:
+        result = self.run_coordinator.coordinate_run(state["run_id"])
+        self.session.commit()
+        return {
+            **state,
+            "workflow_action_ids": [action.id for action in result.created_actions],
+        }
+
+    def dispatch_next_action(self, state: RunGraphState) -> RunGraphState:
+        max_iterations = int(self.settings.autonomy_config.get("control_plane", {}).get("max_iterations", 4))
+        dispatched_ids: list[str] = []
+        for _ in range(max_iterations):
+            action = self.action_dispatcher.dispatch_next(state["run_id"])
+            if action is None:
+                break
+            dispatched_ids.append(action.id)
+            self.session.commit()
+            self.trigger_engine.derive_for_run(state["run_id"])
+            self.run_coordinator.coordinate_run(state["run_id"])
+            self.session.commit()
+
+        pending_action = self.run_coordinator.workflow_action_repository.first_pending(state["run_id"])
+        reason = "iteration_limit_reached" if pending_action is not None else "actions_drained"
+        return {
+            **state,
+            "workflow_action_ids": dispatched_ids or state.get("workflow_action_ids", []),
+            "iteration_count": len(dispatched_ids),
+            "control_loop_reason": reason,
+        }
+
+    def open_minimal_work_session(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        self.session.refresh(run)
+        return {**state, "work_session_ids": [work_session.id for work_session in run.work_sessions]}
+
+    def propose_minimal_decision(self, state: RunGraphState) -> RunGraphState:
+        decisions = self.decision_repository.list_by_run(state["run_id"])
+        return {**state, "decision_ids": [decision.id for decision in decisions]}
+
+    def update_role_snapshot(self, state: RunGraphState) -> RunGraphState:
+        pd_snapshot = self.create_role_snapshot(
+            run_id=state["run_id"],
+            role=RoleSnapshotRole.PROJECT_DIRECTOR,
+            content={
+                "model_output_excerpt": (state.get("model_output") or "")[:800],
+                "child_goal_ids": state.get("child_goal_ids", []),
+                "context_pack_id": state.get("context_pack_id"),
+            },
+        )
+        control_snapshot = self.create_role_snapshot(
+            run_id=state["run_id"],
+            role=RoleSnapshotRole.CONTROL_PLANE,
+            content={
+                "trigger_ids": state.get("trigger_ids", []),
+                "workflow_action_ids": state.get("workflow_action_ids", []),
+                "work_session_ids": state.get("work_session_ids", []),
+                "decision_ids": state.get("decision_ids", []),
+                "control_loop_reason": state.get("control_loop_reason"),
+            },
+        )
+        return {**state, "role_snapshot_ids": [pd_snapshot.id, control_snapshot.id]}
+
+    def persist_metrics(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        snapshot = self.persist_metrics_snapshot(
+            run.id,
+            extra_payload={
+                "workflow_actions": len(run.workflow_actions),
+                "triggers": len(run.triggers),
+                "work_sessions": len(run.work_sessions),
+                "decisions": len(run.decisions),
+                "tool_calls": len(run.tool_calls),
+            },
+        )
+        return {**state, "events_written": [*(state.get("events_written") or []), snapshot.id]}
+
+    def finish_or_pause_control_loop(self, state: RunGraphState) -> RunGraphState:
+        run = self._require_run(state["run_id"])
+        run.final_summary = state.get("model_output")
+        run.stop_reason = state.get("control_loop_reason")
+
+        event_type = (
+            EventType.CONTROL_LOOP_PAUSED
+            if state.get("control_loop_reason") == "iteration_limit_reached"
+            else EventType.CONTROL_LOOP_COMPLETED
+        )
+        if event_type == EventType.CONTROL_LOOP_PAUSED:
+            run.status = RunStatus.RUNNING
+            run.ended_at = None
+        else:
+            run.status = RunStatus.COMPLETED
+            run.ended_at = now_utc()
+        summary = (
+            "Goal control plane loop paused after reaching the iteration limit."
+            if event_type == EventType.CONTROL_LOOP_PAUSED
+            else "Goal control plane loop completed."
+        )
+        self.event_store.append_event(
+            run_id=run.id,
+            source_type="graph",
+            source_id=run.id,
+            event_type=event_type,
+            summary=summary,
+            payload={
+                "run_id": run.id,
+                "workflow_action_ids": state.get("workflow_action_ids", []),
+                "work_session_ids": state.get("work_session_ids", []),
+                "decision_ids": state.get("decision_ids", []),
+                "stop_reason": run.stop_reason,
+            },
+        )
+        self.session.commit()
+        if event_type == EventType.CONTROL_LOOP_PAUSED:
+            return {
+                **state,
+                "checkpoint_resume_from_node": "dispatch_next_action",
+            }
+        return {**state}

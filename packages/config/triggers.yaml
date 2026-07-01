@@ -1,7 +1,16 @@
 triggers:
-  goal_ready_for_review:
-    enabled: false
   goal_blocked:
-    enabled: false
-  run_completed:
-    enabled: false
+    enabled: true
+    source: goal
+  goal_ready_for_review:
+    enabled: true
+    source: goal
+  goal_needs_arbitration:
+    enabled: true
+    source: goal
+  decision_proposed:
+    enabled: true
+    source: decision
+  all_required_goals_validated:
+    enabled: true
+    source: run

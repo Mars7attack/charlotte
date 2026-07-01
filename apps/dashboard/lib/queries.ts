@@ -59,6 +59,36 @@ export async function getRunDetail(runId: string) {
           createdAt: "asc",
         },
       },
+      triggers: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
+      workflowActions: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
+      workSessions: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
+      decisions: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
+      roleSnapshots: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
+      toolCalls: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
       knowledgeAtoms: {
         orderBy: {
           createdAt: "asc",

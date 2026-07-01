@@ -2,5 +2,15 @@ dangerous_autonomy:
   enabled: false
   allow_git_write: false
   allow_network_side_effects: false
+  allow_subagent_task: false
+  allow_cross_team_discussion: false
+  allow_research_task: false
+  allow_repo_exploration: false
+  allow_prototype_task: false
+  allow_context_compression: false
+  allow_second_brain_update: false
 goal_engine:
-  enabled: false
+  enabled: true
+control_plane:
+  enabled: true
+  max_iterations: 4

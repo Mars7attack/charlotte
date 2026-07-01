@@ -64,6 +64,11 @@ class RetryThenSuccessClient:
         )
 
 
+class RuntimeFailingClient:
+    def chat_completion(self, **_: object) -> ChatCompletionResult:
+        raise RuntimeError("OPENROUTER_API_KEY is required for live OpenRouter calls.")
+
+
 def create_session_stack(db_session):
     settings = get_settings()
     run = Run(
@@ -164,3 +169,29 @@ def test_model_router_retries_with_fallback_model_on_retriable_error(db_session)
     assert run.model_calls[0].params["fallback_triggered"] is True
     assert run.model_calls[1].status == ModelCallStatus.COMPLETED
     assert run.model_calls[1].params["fallback_used"] is True
+
+
+def test_model_router_marks_call_failed_when_client_raises_runtime_error(db_session) -> None:
+    settings, run, agent, agent_session = create_session_stack(db_session)
+    client = RuntimeFailingClient()
+    router = ModelRouter(
+        session=db_session,
+        settings=settings,
+        event_store=EventStore(db_session),
+        client=client,
+    )
+
+    with pytest.raises(OpenRouterProviderError):
+        router.chat_for_agent(
+            run_id=run.id,
+            agent_id=agent.id,
+            agent_session_id=agent_session.id,
+            role="project_director",
+            messages=[{"role": "user", "content": "hello"}],
+        )
+    db_session.commit()
+
+    model_call = run.model_calls[0]
+    assert model_call.status == ModelCallStatus.FAILED
+    assert model_call.params["fallback_triggered"] is False
+    assert model_call.params["error"]["error_type"] == "RuntimeError"

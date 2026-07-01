@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/schemas/work_session.schema.json",
+  "title": "Work Session",
+  "type": "object",
+  "required": [
+    "id",
+    "run_id",
+    "owner_agent_id",
+    "goal_id",
+    "title",
+    "status",
+    "summary",
+    "rollup_report"
+  ],
+  "properties": {
+    "id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "workflow_action_id": { "type": ["string", "null"] },
+    "owner_agent_id": { "type": "string" },
+    "goal_id": { "type": "string" },
+    "title": { "type": "string" },
+    "status": { "type": "string" },
+    "summary": { "type": "string" },
+    "started_at": { "type": ["string", "null"] },
+    "ended_at": { "type": ["string", "null"] },
+    "rollup_report": { "type": "object" },
+    "created_at": { "type": ["string", "null"] }
+  },
+  "additionalProperties": true
+}

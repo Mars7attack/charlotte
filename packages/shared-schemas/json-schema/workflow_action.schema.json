@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/schemas/workflow_action.schema.json",
+  "title": "Workflow Action",
+  "type": "object",
+  "required": [
+    "id",
+    "run_id",
+    "action_type",
+    "status",
+    "reason",
+    "input_payload"
+  ],
+  "properties": {
+    "id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "trigger_id": { "type": ["string", "null"] },
+    "dedupe_key": { "type": "string" },
+    "action_type": { "type": "string" },
+    "requested_by": { "type": "string" },
+    "assigned_to": { "type": ["string", "null"] },
+    "status": { "type": "string" },
+    "reason": { "type": "string" },
+    "input_payload": { "type": "object" },
+    "output_payload": { "type": ["object", "null"] },
+    "started_at": { "type": ["string", "null"] },
+    "ended_at": { "type": ["string", "null"] },
+    "created_at": { "type": ["string", "null"] }
+  },
+  "additionalProperties": true
+}

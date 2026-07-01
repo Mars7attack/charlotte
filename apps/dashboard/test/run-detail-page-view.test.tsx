@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { RunDetailPageView } from "@/app/runs/[runId]/run-detail-page-view";
 
 describe("RunDetailPageView", () => {
-  it("renders overview, timeline and failure details", () => {
+  it("renders control-plane sections and legacy observability blocks", () => {
     render(
       <RunDetailPageView
         run={
@@ -12,17 +12,17 @@ describe("RunDetailPageView", () => {
             id: "run-1",
             title: "Smoke Charlotte",
             initialPrompt: "Creer un mini-SaaS.",
-            mode: "lab",
-            status: "FAILED",
-            globalGoal: "Bootstrap observable run",
+            mode: "goal_control_plane",
+            status: "COMPLETED",
+            globalGoal: "Goal control plane",
             config: {},
             startedAt: new Date("2026-07-01T10:00:00Z"),
             endedAt: new Date("2026-07-01T10:02:00Z"),
             budgetTokens: null,
             budgetCost: null,
             budgetTimeSeconds: null,
-            finalSummary: null,
-            stopReason: "openrouter_error",
+            finalSummary: "Summary",
+            stopReason: "actions_drained",
             createdAt: new Date("2026-07-01T10:00:00Z"),
             updatedAt: new Date("2026-07-01T10:02:00Z"),
             goals: [
@@ -33,8 +33,8 @@ describe("RunDetailPageView", () => {
                 title: "Goal",
                 description: "Goal",
                 status: "BLOCKED",
-                priority: "HIGH",
-                ownerAgentId: null,
+                priority: "REQUIRED",
+                ownerAgentId: "agent-1",
                 participants: [],
                 validationCriteria: {},
                 blockers: [],
@@ -50,9 +50,9 @@ describe("RunDetailPageView", () => {
                 runId: "run-1",
                 sourceType: "graph",
                 sourceId: "run-1",
-                eventType: "RUN_FAILED",
-                summary: "Run failed",
-                payload: { reason: "openrouter_error" },
+                eventType: "CONTROL_LOOP_COMPLETED",
+                summary: "Run completed",
+                payload: { reason: "actions_drained" },
                 createdAt: new Date(),
               },
             ],
@@ -129,6 +129,103 @@ describe("RunDetailPageView", () => {
                 createdAt: new Date(),
               },
             ],
+            triggers: [
+              {
+                id: "trigger-1",
+                runId: "run-1",
+                sourceEventId: null,
+                triggerType: "GOAL_BLOCKED",
+                sourceType: "goal",
+                sourceId: "goal-1",
+                dedupeKey: "goal-1",
+                status: "RESOLVED",
+                reason: "Goal blocked",
+                payload: {},
+                createdAt: new Date(),
+                resolvedAt: new Date(),
+              },
+            ],
+            workflowActions: [
+              {
+                id: "action-1",
+                runId: "run-1",
+                triggerId: "trigger-1",
+                dedupeKey: "trigger:1",
+                actionType: "WORK_SESSION",
+                requestedBy: "control_plane",
+                assignedTo: "project_director",
+                status: "COMPLETED",
+                reason: "Created from trigger",
+                inputPayload: {},
+                outputPayload: {},
+                startedAt: new Date(),
+                endedAt: new Date(),
+                createdAt: new Date(),
+              },
+            ],
+            workSessions: [
+              {
+                id: "ws-1",
+                runId: "run-1",
+                workflowActionId: "action-1",
+                ownerAgentId: "agent-1",
+                goalId: "goal-1",
+                title: "Minimal work session",
+                status: "COMPLETED",
+                summary: "Summary",
+                startedAt: new Date(),
+                endedAt: new Date(),
+                rollupReport: { phase_02_placeholder: true },
+                createdAt: new Date(),
+              },
+            ],
+            decisions: [
+              {
+                id: "decision-1",
+                runId: "run-1",
+                workflowActionId: "action-1",
+                goalId: "goal-1",
+                title: "Decision",
+                description: "Description",
+                status: "PROPOSED",
+                decisionType: "WORKFLOW",
+                ownerAgentId: "agent-1",
+                rationale: "Rationale",
+                alternativesConsidered: [],
+                payload: { phase_02_placeholder: true },
+                supersedesDecisionId: null,
+                createdAt: new Date(),
+                validatedAt: null,
+              },
+            ],
+            roleSnapshots: [
+              {
+                id: "snapshot-1",
+                runId: "run-1",
+                role: "PROJECT_DIRECTOR",
+                content: { summary: "snapshot" },
+                tokenEstimate: 42,
+                createdAt: new Date(),
+                supersedesSnapshotId: null,
+              },
+            ],
+            toolCalls: [
+              {
+                id: "tool-1",
+                runId: "run-1",
+                workflowActionId: "action-1",
+                agentSessionId: null,
+                toolName: "control_plane.work_session",
+                inputPayload: {},
+                outputSummary: "completed",
+                outputPayload: {},
+                status: "COMPLETED",
+                startedAt: new Date(),
+                endedAt: new Date(),
+                durationMs: 12,
+                createdAt: new Date(),
+              },
+            ],
             knowledgeAtoms: [
               {
                 id: "atom-1",
@@ -139,7 +236,7 @@ describe("RunDetailPageView", () => {
                 title: "RUN Smoke Charlotte",
                 summary: "Summary",
                 status: "CANDIDATE",
-                tags: ["phase-01"],
+                tags: ["phase-02"],
                 payload: { summary: "Summary" },
                 createdByAgentId: null,
                 createdAt: new Date(),
@@ -163,9 +260,11 @@ describe("RunDetailPageView", () => {
       />,
     );
 
-    expect(screen.getByText("Timeline")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
     expect(screen.getByText("Model Calls")).toBeInTheDocument();
+    expect(screen.getAllByText("Triggers").length).toBeGreaterThan(0);
+    expect(screen.getByText("Work Sessions")).toBeInTheDocument();
     expect(screen.getByText(/Error visible: yes/)).toBeInTheDocument();
-    expect(screen.getByText("Memory Smoke")).toBeInTheDocument();
+    expect(screen.getAllByText("Memory Smoke").length).toBeGreaterThan(0);
   });
 });
