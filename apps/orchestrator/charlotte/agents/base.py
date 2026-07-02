@@ -179,6 +179,15 @@ class StructuredAgentRunner:
                         validation = salvaged
                     else:
                         raise
+                if not validation.valid or validation.payload is None:
+                    salvaged = self.validator.salvage_text_output(
+                        contract_name=contract_name,
+                        agent_role=agent_role,
+                        task=user_task,
+                        raw_output=raw_output,
+                    )
+                    if salvaged is not None and salvaged.valid and salvaged.payload is not None:
+                        validation = salvaged
             if not validation.valid or validation.payload is None:
                 self._mark_failed_validation(
                     agent_session=agent_session,
@@ -329,6 +338,9 @@ class StructuredAgentRunner:
         ]
         route = self.settings.models_config.get("routes", {}).get(definition.role, {})
         fallback_model = str(route.get("fallback") or route.get("fallback_model") or "").strip() or None
+        primary_model = str(route.get("primary") or route.get("primary_model") or "").strip() or None
+        if primary_model == "openrouter/free":
+            fallback_model = None
         response = self.model_router.chat_for_agent(
             run_id=run_id,
             goal_id=goal_id,

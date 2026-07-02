@@ -11,6 +11,7 @@ DEFAULT_ALLOWED_TRANSITIONS: dict[str, set[str]] = {
         GoalStatus.BLOCKED.value,
         GoalStatus.NEEDS_INPUT.value,
         GoalStatus.NEEDS_REVIEW.value,
+        GoalStatus.VALIDATED.value,
         GoalStatus.CANCELLED.value,
     },
     GoalStatus.BLOCKED.value: {GoalStatus.IN_PROGRESS.value, GoalStatus.NEEDS_INPUT.value},

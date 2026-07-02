@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from charlotte.artifacts.contracts import artifact_spec_by_key
 from charlotte.config.settings import Settings
 from charlotte.goals.engine import GoalEngine
 from charlotte.persistence.event_store import EventStore
@@ -105,6 +106,9 @@ class RunCoordinator:
     def _action_type_for_trigger(self, trigger: Trigger) -> WorkflowActionType | None:
         if trigger.trigger_type == TriggerType.GOAL_BLOCKED:
             goal = self.goal_repository.get_required(trigger.source_id)
+            phase04 = goal.validation_criteria.get("phase04_artifact")
+            if isinstance(phase04, dict):
+                return WorkflowActionType.ARTIFACT_GENERATION
             if self.goal_engine.blocker_requires_arbitration(goal):
                 return WorkflowActionType.DECISION_ARBITRATION
             return WorkflowActionType.WORK_SESSION
@@ -112,6 +116,16 @@ class RunCoordinator:
             return WorkflowActionType.REVIEW_TASK
         if trigger.trigger_type == TriggerType.GOAL_NEEDS_ARBITRATION:
             return WorkflowActionType.DECISION_ARBITRATION
+        if trigger.trigger_type == TriggerType.CONTRADICTION_DETECTED:
+            if bool(trigger.payload.get("needs_arbitration")) and not bool(trigger.payload.get("needs_discussion")):
+                return WorkflowActionType.DECISION_ARBITRATION
+            return WorkflowActionType.CROSS_TEAM_DISCUSSION
+        if trigger.trigger_type == TriggerType.DECISION_NEEDS_ARBITRATION:
+            return WorkflowActionType.DECISION_ARBITRATION
+        if trigger.trigger_type == TriggerType.ARTIFACT_NEEDS_REVISION:
+            return WorkflowActionType.ARTIFACT_REVISION
+        if trigger.trigger_type == TriggerType.QUALITY_SCORE_BELOW_THRESHOLD:
+            return WorkflowActionType.REVIEW_TASK
         if trigger.trigger_type == TriggerType.ALL_REQUIRED_GOALS_VALIDATED:
             return WorkflowActionType.RUN_FINALIZATION
         return None
@@ -125,20 +139,52 @@ class RunCoordinator:
     ) -> str:
         if goal is not None:
             phase03 = goal.validation_criteria.get("phase03")
+            phase04 = goal.validation_criteria.get("phase04_artifact")
+            if isinstance(phase04, dict) and action_type == WorkflowActionType.ARTIFACT_GENERATION:
+                return (
+                    f"Coordinator requested artifact generation for {phase04.get('artifact_key')} "
+                    f"because goal '{goal.title}' is blocked pending a Phase 04 deliverable."
+                )
             if isinstance(phase03, dict) and action_type == WorkflowActionType.WORK_SESSION:
                 return (
                     f"Coordinator requested {phase03.get('session_type')} because goal '{goal.title}' "
                     f"is blocked and requires domain work."
                 )
+        if trigger.trigger_type == TriggerType.CONTRADICTION_DETECTED:
+            return "Coordinator requested a bounded cross-team discussion after a review contradiction."
+        if trigger.trigger_type == TriggerType.DECISION_NEEDS_ARBITRATION:
+            return "Coordinator requested Project Director arbitration for a pending decision conflict."
+        if trigger.trigger_type == TriggerType.ARTIFACT_NEEDS_REVISION:
+            return "Coordinator requested an artifact revision after a quality signal."
         return f"Coordinator created {action_type.value} from trigger {trigger.trigger_type.value}."
 
     def _assigned_role_for_trigger(self, trigger: Trigger, goal) -> str | None:
         if goal is not None:
             phase03 = goal.validation_criteria.get("phase03")
+            phase04 = goal.validation_criteria.get("phase04_artifact")
+            if isinstance(phase04, dict):
+                if trigger.trigger_type == TriggerType.ARTIFACT_NEEDS_REVISION:
+                    return str(phase04.get("owner_role") or "").strip() or "project_director"
+                return str(phase04.get("owner_role") or "").strip() or "project_director"
             if isinstance(phase03, dict):
                 return str(phase03.get("owner_role") or "").strip() or "project_director"
         if trigger.trigger_type == TriggerType.GOAL_READY_FOR_REVIEW:
             return "review_supervisor"
+        if trigger.trigger_type == TriggerType.ARTIFACT_NEEDS_REVISION:
+            requests = trigger.payload.get("artifact_revision_requests")
+            if isinstance(requests, list):
+                for request in requests:
+                    if not isinstance(request, dict):
+                        continue
+                    artifact_key = str(request.get("target_artifact_key") or "").strip()
+                    if not artifact_key:
+                        continue
+                    try:
+                        return artifact_spec_by_key(artifact_key).owner_role
+                    except KeyError:
+                        continue
+        if trigger.trigger_type == TriggerType.CONTRADICTION_DETECTED:
+            return "project_director"
         return "project_director"
 
     def _resolve_trigger(self, trigger: Trigger, *, status: TriggerStatus, reason: str) -> None:

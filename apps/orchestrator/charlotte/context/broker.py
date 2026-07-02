@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from charlotte.artifacts.contracts import ArtifactTypeSpec
+from charlotte.artifacts.sources import ArtifactSourceBundle
 from charlotte.context.domain_packs import DomainContextBuilder
 from charlotte.persistence.event_store import EventStore
-from charlotte.persistence.models import ContextPack, Goal, Run, WorkSession
+from charlotte.persistence.models import Artifact, ContextPack, Goal, Run, WorkSession
 from charlotte.second_brain.store import SecondBrainStore
 
 
@@ -72,4 +74,59 @@ class ContextBroker:
             cto_rollup=cto_rollup,
             subagent_reports=subagent_reports,
             proposed_decisions=proposed_decisions,
+        )
+
+    def build_artifact_generation_context_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        spec: ArtifactTypeSpec,
+        source_bundle: ArtifactSourceBundle,
+    ) -> ContextPack:
+        return self.builder.build_artifact_generation_pack(
+            run=run,
+            goal=goal,
+            agent_id=agent_id,
+            spec=spec,
+            source_bundle=source_bundle,
+        )
+
+    def build_artifact_review_context_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        artifact: Artifact,
+        version,
+        spec: ArtifactTypeSpec,
+    ) -> ContextPack:
+        return self.builder.build_artifact_review_pack(
+            run=run,
+            goal=goal,
+            agent_id=agent_id,
+            artifact=artifact,
+            version=version,
+            spec=spec,
+        )
+
+    def build_custom_context_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        context_type: str,
+        input_sources: list[str],
+        payload: dict[str, object],
+    ) -> ContextPack:
+        return self.builder.build_custom_pack(
+            run=run,
+            goal=goal,
+            agent_id=agent_id,
+            context_type=context_type,
+            input_sources=input_sources,
+            payload=payload,
         )

@@ -8,7 +8,7 @@ from tempfile import gettempdir
 import pytest
 from fastapi.testclient import TestClient
 
-DB_FILE = Path(gettempdir()) / "charlotte-phase02-tests.sqlite3"
+DB_FILE = Path(gettempdir()) / "charlotte-phase04-tests.sqlite3"
 SECOND_BRAIN_ROOT = Path(gettempdir()) / "charlotte-phase02-second-brain"
 SANDBOX_ROOT = Path(gettempdir()) / "charlotte-phase02-sandbox"
 
@@ -19,7 +19,7 @@ if SECOND_BRAIN_ROOT.exists():
 if SANDBOX_ROOT.exists():
     shutil.rmtree(SANDBOX_ROOT)
 
-os.environ.setdefault("DATABASE_URL", f"sqlite+pysqlite:///{DB_FILE}")
+os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")
 os.environ.setdefault("OPENROUTER_API_KEY", "test-key")
 os.environ.setdefault("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")

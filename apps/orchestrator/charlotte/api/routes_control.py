@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
+from sqlalchemy.inspection import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,11 +15,13 @@ from charlotte.goals.engine import GoalEngine
 from charlotte.persistence.db import get_db_session
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
+    Artifact,
     Decision,
     Goal,
     GoalPriority,
     GoalStatus,
     RoleSnapshot,
+    Run,
     Trigger,
     WorkflowAction,
     WorkSession,
@@ -39,7 +42,12 @@ class GoalCreateRequest(BaseModel):
 
 
 def model_to_dict(model: Any) -> dict[str, Any]:
-    return jsonable_encoder({column.name: getattr(model, column.name) for column in model.__table__.columns})
+    return jsonable_encoder(
+        {
+            attr.columns[0].name: getattr(model, attr.key)
+            for attr in sa_inspect(model.__class__).column_attrs
+        }
+    )
 
 
 def _internal_api_enabled() -> None:
@@ -60,6 +68,9 @@ def create_goal(
     session: Session = Depends(get_db_session),
 ) -> dict[str, Any]:
     _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
     settings = get_settings()
     event_store = EventStore(session)
     owner_agent = ensure_project_director_agent(session, settings)
@@ -120,6 +131,7 @@ def get_control_plane(run_id: str, session: Session = Depends(get_db_session)) -
         select(WorkSession).where(WorkSession.run_id == run_id).order_by(WorkSession.created_at.asc())
     ).all()
     decisions = session.scalars(select(Decision).where(Decision.run_id == run_id).order_by(Decision.created_at.asc())).all()
+    artifacts = session.scalars(select(Artifact).where(Artifact.run_id == run_id).order_by(Artifact.created_at.asc())).all()
     role_snapshots = session.scalars(
         select(RoleSnapshot).where(RoleSnapshot.run_id == run_id).order_by(RoleSnapshot.created_at.asc())
     ).all()
@@ -131,6 +143,7 @@ def get_control_plane(run_id: str, session: Session = Depends(get_db_session)) -
             "workflow_actions": len(actions),
             "work_sessions": len(work_sessions),
             "decisions": len(decisions),
+            "artifacts": len(artifacts),
             "role_snapshots": len(role_snapshots),
         },
         "goals": [model_to_dict(goal) for goal in goals],
@@ -138,5 +151,6 @@ def get_control_plane(run_id: str, session: Session = Depends(get_db_session)) -
         "workflow_actions": [model_to_dict(action) for action in actions],
         "work_sessions": [model_to_dict(work_session) for work_session in work_sessions],
         "decisions": [model_to_dict(decision) for decision in decisions],
+        "artifacts": [model_to_dict(artifact) for artifact in artifacts],
         "role_snapshots": [model_to_dict(snapshot) for snapshot in role_snapshots],
     }

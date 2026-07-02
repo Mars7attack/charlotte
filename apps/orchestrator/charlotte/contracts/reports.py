@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from charlotte.contracts.decisions import DecisionPacket
+from charlotte.review.contracts import ReviewReport
 
 
 def _clean_non_empty_strings(values: list[str]) -> list[str]:
@@ -95,22 +96,3 @@ class SupervisorRollupReport(BaseModel):
     def normalize_rollup_lists(cls, value: list[str]) -> list[str]:
         return _clean_non_empty_strings(value)
 
-
-class ReviewReport(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    schema_name: Literal["review_report"] = "review_report"
-    schema_version: str = "1.0"
-    contract_version: str = "1.0"
-    contradictions: list[str] = Field(default_factory=list, max_length=8)
-    risks: list[str] = Field(default_factory=list, max_length=10)
-    missing_elements: list[str] = Field(default_factory=list, max_length=8)
-    overall_signal: Literal["ok", "risk", "blocked"]
-    rationale: str = Field(min_length=8, max_length=2500)
-    recommended_iterations: list[str] = Field(default_factory=list, max_length=8)
-    final_recommendation: str = Field(min_length=8, max_length=1200)
-
-    @field_validator("contradictions", "risks", "missing_elements", "recommended_iterations")
-    @classmethod
-    def normalize_review_lists(cls, value: list[str]) -> list[str]:
-        return _clean_non_empty_strings(value)

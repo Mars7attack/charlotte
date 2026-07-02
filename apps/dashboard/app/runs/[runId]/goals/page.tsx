@@ -31,12 +31,32 @@ export default async function GoalsPage({ params }: GoalsPageProps) {
             <p className="text-xs uppercase tracking-[0.28em] text-sky-200">Goals</p>
             <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
           </div>
-          <Link
-            href={`/runs/${runId}/timeline`}
-            className="rounded-full border border-sky-300/30 px-4 py-2 text-sm font-medium text-sky-100"
-          >
-            Voir la timeline
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href={`/runs/${runId}/timeline`}
+              className="rounded-full border border-sky-300/30 px-4 py-2 text-sm font-medium text-sky-100"
+            >
+              Voir la timeline
+            </Link>
+            <Link
+              href={`/runs/${runId}/artifacts`}
+              className="rounded-full border border-amber-300/30 px-4 py-2 text-sm font-medium text-amber-100"
+            >
+              Voir les artifacts
+            </Link>
+            <Link
+              href={`/runs/${runId}/reviews`}
+              className="rounded-full border border-cyan-300/30 px-4 py-2 text-sm font-medium text-cyan-100"
+            >
+              Voir les reviews
+            </Link>
+            <Link
+              href={`/runs/${runId}/discussions`}
+              className="rounded-full border border-lime-300/30 px-4 py-2 text-sm font-medium text-lime-100"
+            >
+              Voir les discussions
+            </Link>
+          </div>
         </div>
       </section>
 

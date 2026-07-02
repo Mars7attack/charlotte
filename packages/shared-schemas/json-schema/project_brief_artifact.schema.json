@@ -1,0 +1,228 @@
+{
+  "$defs": {
+    "ArtifactSourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "content_hash": {
+          "maxLength": 128,
+          "minLength": 8,
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 180,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        }
+      },
+      "required": [
+        "source_type",
+        "source_id",
+        "content_hash"
+      ],
+      "title": "ArtifactSourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "artifact_type": {
+      "const": "project_brief",
+      "default": "project_brief",
+      "title": "Artifact Type",
+      "type": "string"
+    },
+    "contract_version": {
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "decisions_referenced": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Decisions Referenced",
+      "type": "array"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "key_decisions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Key Decisions",
+      "type": "array"
+    },
+    "key_technical_assumptions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Key Technical Assumptions",
+      "type": "array"
+    },
+    "mvp_summary": {
+      "maxLength": 2000,
+      "minLength": 12,
+      "title": "Mvp Summary",
+      "type": "string"
+    },
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "problem_statement": {
+      "maxLength": 2400,
+      "minLength": 12,
+      "title": "Problem Statement",
+      "type": "string"
+    },
+    "product_hypothesis": {
+      "maxLength": 2000,
+      "minLength": 12,
+      "title": "Product Hypothesis",
+      "type": "string"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Risks",
+      "type": "array"
+    },
+    "schema_name": {
+      "const": "project_brief_artifact",
+      "default": "project_brief_artifact",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/ArtifactSourceRef"
+      },
+      "maxItems": 32,
+      "title": "Source Refs",
+      "type": "array"
+    },
+    "summary": {
+      "maxLength": 3000,
+      "minLength": 12,
+      "title": "Summary",
+      "type": "string"
+    },
+    "target_users": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Target Users",
+      "type": "array"
+    },
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
+    },
+    "value_proposition": {
+      "maxLength": 2000,
+      "minLength": 12,
+      "title": "Value Proposition",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "summary",
+    "generated_at",
+    "problem_statement",
+    "value_proposition",
+    "product_hypothesis",
+    "mvp_summary"
+  ],
+  "title": "ProjectBriefArtifact",
+  "type": "object"
+}

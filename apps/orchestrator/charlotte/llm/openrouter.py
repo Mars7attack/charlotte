@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from time import perf_counter
 from typing import Any
 
@@ -22,6 +23,7 @@ class ChatCompletionResult:
     content: str
     input_tokens: int | None
     output_tokens: int | None
+    cost: Decimal | None
     latency_ms: int
     payload: dict[str, Any]
 
@@ -41,6 +43,7 @@ class OpenRouterClient:
         response_format: dict[str, Any] | None = None,
         plugins: list[dict[str, Any]] | None = None,
         structured_outputs: bool | None = None,
+        provider: dict[str, Any] | None = None,
     ) -> ChatCompletionResult:
         self.settings.require_openrouter_api_key()
 
@@ -56,6 +59,8 @@ class OpenRouterClient:
             request_payload["plugins"] = plugins
         if structured_outputs is not None:
             request_payload["structured_outputs"] = structured_outputs
+        if provider is not None:
+            request_payload["provider"] = provider
 
         started = perf_counter()
         try:
@@ -98,11 +103,16 @@ class OpenRouterClient:
             content = "\n".join(part.get("text", "") for part in content if isinstance(part, dict))
 
         usage = payload.get("usage") or {}
+        cost_value = usage.get("cost")
+        if cost_value is None:
+            cost_details = usage.get("cost_details") or {}
+            cost_value = cost_details.get("upstream_inference_cost")
         return ChatCompletionResult(
             model=payload.get("model", model),
             content=str(content).strip(),
             input_tokens=usage.get("prompt_tokens"),
             output_tokens=usage.get("completion_tokens"),
+            cost=Decimal(str(cost_value)) if cost_value is not None else None,
             latency_ms=latency_ms,
             payload=payload,
         )

@@ -53,12 +53,26 @@ export default async function ReportsPage({ params }: ReportsPageProps) {
         <Link href={`/runs/${runId}`} className="text-sm font-medium text-rose-200 hover:text-rose-100">
           ← Retour au run
         </Link>
-        <div className="mt-4">
-          <p className="text-xs uppercase tracking-[0.28em] text-rose-200">Reports</p>
-          <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
-          <p className="mt-2 text-sm text-slate-300">
-            Rapports valides et invalides, plus decisions proposees liees au run.
-          </p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.28em] text-rose-200">Reports</p>
+            <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
+            <p className="mt-2 text-sm text-slate-300">
+              Rapports valides et invalides, plus decisions proposees liees au run.
+            </p>
+          </div>
+          <Link
+            href={`/runs/${runId}/artifacts`}
+            className="rounded-full border border-amber-300/30 px-4 py-2 text-sm font-medium text-amber-100"
+          >
+            Voir les artifacts
+          </Link>
+          <Link
+            href={`/runs/${runId}/reviews`}
+            className="rounded-full border border-cyan-300/30 px-4 py-2 text-sm font-medium text-cyan-100"
+          >
+            Voir les reviews
+          </Link>
         </div>
       </section>
 
@@ -81,6 +95,20 @@ export default async function ReportsPage({ params }: ReportsPageProps) {
 
       <section className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6">
         <h2 className="text-xl font-semibold text-white">Decision Packets</h2>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <Link
+            href={`/runs/${runId}/reviews`}
+            className="rounded-full border border-cyan-300/30 px-4 py-2 text-sm font-medium text-cyan-100"
+          >
+            Reviews sources
+          </Link>
+          <Link
+            href={`/runs/${runId}/discussions`}
+            className="rounded-full border border-lime-300/30 px-4 py-2 text-sm font-medium text-lime-100"
+          >
+            Discussions sources
+          </Link>
+        </div>
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
           {reports.decisions.map((decision) => (
             <JsonPanel

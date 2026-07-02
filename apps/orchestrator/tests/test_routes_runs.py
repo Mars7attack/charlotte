@@ -1,5 +1,26 @@
 from __future__ import annotations
 
+from sqlalchemy import select
+
+from charlotte.persistence.models import (
+    Agent,
+    AgentSession,
+    AgentSessionStatus,
+    Artifact,
+    ArtifactContentFormat,
+    ArtifactStatus,
+    ArtifactType,
+    ArtifactVersion,
+    Discussion,
+    DiscussionRound,
+    Goal,
+    GoalPriority,
+    GoalStatus,
+    Run,
+    RunStatus,
+    ValidationStatus,
+)
+
 
 def test_post_runs_creates_goal_control_plane_run_and_enqueues_job(client, monkeypatch) -> None:
     enqueued: list[str] = []
@@ -24,3 +45,385 @@ def test_post_runs_creates_goal_control_plane_run_and_enqueues_job(client, monke
     assert body["run"]["title"] == "Smoke Charlotte"
     assert body["run"]["mode"] == "goal_control_plane"
     assert body["trigger_count"] == 0
+
+
+def test_artifact_routes_return_artifacts_and_versions(client, db_session) -> None:
+    owner = Agent(slug="project_director", label="Project Director", role="project_director", is_active=True, config={})
+    db_session.add(owner)
+    db_session.flush()
+    run = Run(
+        title="Artifact API Smoke",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.COMPLETED,
+        global_goal="Artifact API smoke",
+        config={"phase": "04"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal = Goal(
+        run_id=run.id,
+        title="Artifact goal",
+        description="Goal",
+        status=GoalStatus.VALIDATED,
+        priority=GoalPriority.REQUIRED,
+        owner_agent_id=owner.id,
+        participants=["project_director"],
+        validation_criteria={},
+        blockers=[],
+        created_by="test",
+    )
+    db_session.add(goal)
+    db_session.flush()
+    artifact = Artifact(
+        run_id=run.id,
+        goal_id=goal.id,
+        workflow_action_id=None,
+        name="01 Project Brief",
+        artifact_key="01_project_brief",
+        artifact_type=ArtifactType.PROJECT_BRIEF,
+        status=ArtifactStatus.REVIEWED,
+        owner_agent_id=owner.id,
+        current_version_id=None,
+        metadata_payload={"artifact_key": "01_project_brief"},
+    )
+    db_session.add(artifact)
+    db_session.flush()
+    version = ArtifactVersion(
+        artifact_id=artifact.id,
+        version_number=1,
+        title="01 Project Brief",
+        content="# 01 Project Brief\n\nSummary\n",
+        content_format=ArtifactContentFormat.MARKDOWN,
+        content_hash="hash-1",
+        dedupe_key="dedupe-1",
+        source_hash="source-1",
+        contract_version="1.0",
+        summary="Summary",
+        source_refs=[],
+        structured_payload={"artifact_type": "project_brief"},
+        validation_payload={"artifact_type": "project_brief"},
+        validation_status=None,
+        validation_errors=[],
+        created_by_agent_id=owner.id,
+        source_workflow_action_id=None,
+        source_work_session_id=None,
+        source_agent_session_id=None,
+        source_context_pack_id=None,
+        source_model_call_id=None,
+    )
+    db_session.add(version)
+    db_session.flush()
+    artifact.current_version_id = version.id
+    db_session.commit()
+
+    response = client.get(f"/runs/{run.id}/artifacts")
+    assert response.status_code == 200
+    artifacts = response.json()["artifacts"]
+    assert len(artifacts) == 1
+    assert artifacts[0]["artifact_key"] == "01_project_brief"
+    assert artifacts[0]["current_version"]["version_number"] == 1
+
+    detail = client.get(f"/runs/{run.id}/artifacts/{artifact.id}")
+    assert detail.status_code == 200
+    assert detail.json()["artifact"]["name"] == "01 Project Brief"
+    assert len(detail.json()["versions"]) == 1
+
+    versions = client.get(f"/runs/{run.id}/artifacts/{artifact.id}/versions")
+    assert versions.status_code == 200
+    assert versions.json()["versions"][0]["version_number"] == 1
+
+    version_detail = client.get(f"/runs/{run.id}/artifacts/{artifact.id}/versions/{version.id}")
+    assert version_detail.status_code == 200
+    assert version_detail.json()["version"]["title"] == "01 Project Brief"
+
+
+def test_artifact_request_rejects_unknown_artifact_key(client, db_session) -> None:
+    owner = Agent(slug="project_director", label="Project Director", role="project_director", is_active=True, config={})
+    db_session.add(owner)
+    db_session.flush()
+    run = Run(
+        title="Artifact Request Validation",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Artifact request validation",
+        config={"phase": "04"},
+    )
+    db_session.add(run)
+    db_session.commit()
+
+    response = client.post(
+        f"/runs/{run.id}/artifacts/request",
+        json={"artifact_key": "does_not_exist"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_phase05_routes_return_reviews_discussions_arbitrations_and_revisions(client, db_session) -> None:
+    owner = Agent(slug="project_director", label="Project Director", role="project_director", is_active=True, config={})
+    reviewer = Agent(slug="review_supervisor", label="Review Supervisor", role="review_supervisor", is_active=True, config={})
+    db_session.add_all([owner, reviewer])
+    db_session.flush()
+
+    run = Run(
+        title="Phase 05 API Smoke",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.COMPLETED,
+        global_goal="Phase 05 API smoke",
+        config={"phase": "05"},
+    )
+    db_session.add(run)
+    db_session.flush()
+
+    goal = Goal(
+        run_id=run.id,
+        title="Phase 05 goal",
+        description="Goal",
+        status=GoalStatus.NEEDS_REVIEW,
+        priority=GoalPriority.REQUIRED,
+        owner_agent_id=owner.id,
+        participants=["project_director", "review_supervisor"],
+        validation_criteria={},
+        blockers=[],
+        created_by="test",
+    )
+    db_session.add(goal)
+    db_session.flush()
+
+    artifact = Artifact(
+        run_id=run.id,
+        goal_id=goal.id,
+        workflow_action_id=None,
+        name="01 Project Brief",
+        artifact_key="01_project_brief",
+        artifact_type=ArtifactType.PROJECT_BRIEF,
+        status=ArtifactStatus.NEEDS_REVISION,
+        owner_agent_id=owner.id,
+        current_version_id=None,
+        metadata_payload={},
+    )
+    db_session.add(artifact)
+    db_session.flush()
+
+    version_1 = ArtifactVersion(
+        artifact_id=artifact.id,
+        version_number=1,
+        title="01 Project Brief",
+        content="# 01 Project Brief\n\nVersion 1\n",
+        content_format=ArtifactContentFormat.MARKDOWN,
+        content_hash="hash-v1",
+        dedupe_key="dedupe-v1",
+        source_hash="source-v1",
+        contract_version="1.0",
+        summary="Version 1",
+        source_refs=[],
+        structured_payload={"artifact_type": "project_brief"},
+        validation_payload={"artifact_type": "project_brief"},
+        validation_status=ValidationStatus.VALID,
+        validation_errors=[],
+        created_by_agent_id=owner.id,
+        source_workflow_action_id=None,
+        source_work_session_id=None,
+        source_agent_session_id=None,
+        source_context_pack_id=None,
+        source_model_call_id=None,
+        revised_from_version_id=None,
+        revision_request=None,
+        revision_reason=None,
+    )
+    db_session.add(version_1)
+    db_session.flush()
+
+    version_2 = ArtifactVersion(
+        artifact_id=artifact.id,
+        version_number=2,
+        title="01 Project Brief",
+        content="# 01 Project Brief\n\nVersion 2\n",
+        content_format=ArtifactContentFormat.MARKDOWN,
+        content_hash="hash-v2",
+        dedupe_key="dedupe-v2",
+        source_hash="source-v2",
+        contract_version="1.0",
+        summary="Version 2",
+        source_refs=[],
+        structured_payload={"artifact_type": "project_brief"},
+        validation_payload={"artifact_type": "project_brief"},
+        validation_status=ValidationStatus.VALID,
+        validation_errors=[],
+        created_by_agent_id=owner.id,
+        source_workflow_action_id=None,
+        source_work_session_id=None,
+        source_agent_session_id=None,
+        source_context_pack_id=None,
+        source_model_call_id=None,
+        revised_from_version_id=version_1.id,
+        revision_request={"artifact_revision_requests": []},
+        revision_reason="Review requested an update.",
+    )
+    db_session.add(version_2)
+    db_session.flush()
+    artifact.current_version_id = version_2.id
+
+    review_session = AgentSession(
+        run_id=run.id,
+        agent_id=reviewer.id,
+        work_session_id=None,
+        workflow_action_id=None,
+        context_pack_id=None,
+        status=AgentSessionStatus.COMPLETED,
+        started_at=None,
+        completed_at=None,
+        summary="Needs revision.",
+        output_contract="review_report",
+        review_kind="artifact_quality_review",
+        quality_signal="needs_revision",
+        reviewed_artifact_id=artifact.id,
+        reviewed_artifact_version_id=version_1.id,
+        source_hash="review-source",
+        dedupe_key="review-dedupe",
+        output_payload={
+            "schema_name": "review_report",
+            "schema_version": "phase05.v1",
+            "contract_version": "2.0",
+            "review_kind": "artifact_quality_review",
+            "reviewed_sources": [],
+            "contradictions": [],
+            "risks": [],
+            "missing_elements": ["Clarify the MVP summary."],
+            "quality_signals": [],
+            "dimensions": [],
+            "overall_signal": "needs_revision",
+            "rationale": "The artifact is internally consistent but missing one key clarification.",
+            "recommended_iterations": ["Clarify the MVP summary."],
+            "needs_discussion": False,
+            "needs_arbitration": False,
+            "artifact_revision_requests": [],
+            "decision_questions": [],
+            "final_recommendation": "Revise the artifact and rerun the review.",
+        },
+        validation_status=ValidationStatus.VALID,
+        validation_errors=[],
+        repair_attempts=0,
+    )
+    arbitration_session = AgentSession(
+        run_id=run.id,
+        agent_id=owner.id,
+        work_session_id=None,
+        workflow_action_id=None,
+        context_pack_id=None,
+        status=AgentSessionStatus.COMPLETED,
+        started_at=None,
+        completed_at=None,
+        summary="Selected option A.",
+        output_contract="arbitration_result",
+        review_kind=None,
+        quality_signal=None,
+        reviewed_artifact_id=None,
+        reviewed_artifact_version_id=None,
+        source_hash="arbitration-source",
+        dedupe_key="arbitration-dedupe",
+        output_payload={
+            "schema_name": "arbitration_result",
+            "schema_version": "phase05.v1",
+            "contract_version": "1.0",
+            "decision_question": "Should the MVP summary become more explicit?",
+            "context_sources": [],
+            "selected_option": "yes",
+            "rationale": "The review pointed to a concrete gap and the update is low risk.",
+            "alternatives_considered": [],
+            "risks": [],
+            "decision_updates": [],
+            "goal_updates_requested": [],
+            "artifact_revision_requests": [],
+            "requires_user_input": False,
+        },
+        validation_status=ValidationStatus.VALID,
+        validation_errors=[],
+        repair_attempts=0,
+    )
+    db_session.add_all([review_session, arbitration_session])
+    db_session.flush()
+
+    discussion = Discussion(
+        run_id=run.id,
+        goal_id=goal.id,
+        trigger_id=None,
+        workflow_action_id=None,
+        title="Discussion",
+        objective="Clarify whether the MVP summary needs revision.",
+        status="completed",
+        participants=["review_supervisor", "project_director"],
+        budget_tokens=800,
+        max_rounds=4,
+        rounds_completed=2,
+        summary={
+            "schema_name": "discussion_summary",
+            "schema_version": "phase05.v1",
+            "contract_version": "1.0",
+            "objective": "Clarify whether the MVP summary needs revision.",
+            "participants": ["review_supervisor", "project_director"],
+            "rounds_completed": 2,
+            "positions": {"review_supervisor": "revise", "project_director": "revise"},
+            "agreements": ["The artifact needs one bounded clarification."],
+            "disagreements": [],
+            "open_questions": [],
+            "decisions_recommended": ["Revise the project brief."],
+            "arbitration_required": False,
+            "artifact_revision_recommended": True,
+            "artifact_revision_requests": [],
+            "source_refs": [],
+        },
+        decision_output={"decisions_recommended": ["Revise the project brief."]},
+        source_refs=[],
+        dedupe_key="discussion-dedupe",
+        started_at=None,
+        ended_at=None,
+    )
+    db_session.add(discussion)
+    db_session.flush()
+
+    db_session.add(
+        DiscussionRound(
+            discussion_id=discussion.id,
+            round_number=1,
+            round_type="position",
+            status="completed",
+            facilitator_role="project_director",
+            payload={"round_type": "position"},
+            messages=[],
+            summary="Both participants want a bounded revision.",
+            source_agent_session_ids=[],
+            source_model_call_ids=[],
+            source_refs=[],
+            started_at=None,
+            completed_at=None,
+        )
+    )
+    db_session.commit()
+
+    reviews = client.get(f"/runs/{run.id}/reviews")
+    assert reviews.status_code == 200
+    assert reviews.json()["reviews"][0]["review_kind"] == "artifact_quality_review"
+
+    review_detail = client.get(f"/runs/{run.id}/reviews/{review_session.id}")
+    assert review_detail.status_code == 200
+    assert review_detail.json()["review"]["quality_signal"] == "needs_revision"
+
+    discussions = client.get(f"/runs/{run.id}/discussions")
+    assert discussions.status_code == 200
+    assert discussions.json()["discussions"][0]["round_count"] == 1
+
+    rounds = client.get(f"/runs/{run.id}/discussions/{discussion.id}/rounds")
+    assert rounds.status_code == 200
+    assert rounds.json()["rounds"][0]["round_type"] == "position"
+
+    arbitrations = client.get(f"/runs/{run.id}/arbitrations")
+    assert arbitrations.status_code == 200
+    assert arbitrations.json()["arbitrations"][0]["arbitration_id"] == arbitration_session.id
+
+    revisions = client.get(f"/runs/{run.id}/artifact-revisions")
+    assert revisions.status_code == 200
+    assert revisions.json()["artifact_revisions"][0]["revised_from_version"]["id"] == version_1.id

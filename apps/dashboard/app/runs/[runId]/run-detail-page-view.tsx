@@ -2,9 +2,13 @@ import Link from "next/link";
 import {
   Agent,
   AgentSession,
+  Artifact,
+  ArtifactVersion,
   CapabilityGrant,
   ContextPack,
   Decision,
+  Discussion,
+  DiscussionRound,
   Event,
   Goal,
   KnowledgeAtom,
@@ -25,7 +29,7 @@ import { JsonPanel } from "@/components/json-panel";
 import { MetricCard } from "@/components/metric-card";
 import { StatusPill } from "@/components/status-pill";
 import { TimelineFeed } from "@/components/timeline/timeline-feed";
-import { formatDateTime, formatInteger } from "@/lib/format";
+import { formatCurrency, formatDateTime, formatInteger } from "@/lib/format";
 
 type SandboxWithCommands = SandboxSession & {
   commands: SandboxCommand[];
@@ -34,6 +38,21 @@ type SandboxWithCommands = SandboxSession & {
 type AgentSessionWithRelations = AgentSession & {
   agent: Agent | null;
   modelCalls: ModelCall[];
+};
+
+type ArtifactWithRelations = Artifact & {
+  currentVersion: ArtifactVersion | null;
+  versions: Array<
+    ArtifactVersion & {
+      reviewSessions: AgentSession[];
+      revisedVersions: ArtifactVersion[];
+    }
+  >;
+};
+
+type DiscussionWithRelations = Discussion & {
+  rounds: DiscussionRound[];
+  decisions: Decision[];
 };
 
 type RunDetail = Run & {
@@ -50,6 +69,8 @@ type RunDetail = Run & {
   workflowActions: WorkflowAction[];
   workSessions: WorkSession[];
   decisions: Decision[];
+  artifacts: ArtifactWithRelations[];
+  discussions: DiscussionWithRelations[];
   roleSnapshots: RoleSnapshot[];
   toolCalls: ToolCall[];
 };
@@ -57,6 +78,21 @@ type RunDetail = Run & {
 type RunDetailPageViewProps = {
   run: RunDetail;
 };
+
+function readModelCallCost(call: ModelCall): number {
+  const params = call.params;
+  if (params && typeof params === "object" && !Array.isArray(params)) {
+    const value = (params as Record<string, unknown>).response_cost;
+    if (typeof value === "string" || typeof value === "number") {
+      const parsed = Number(value);
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
+    }
+  }
+
+  return Number(call.costEstimate ?? 0);
+}
 
 export function RunDetailPageView({ run }: RunDetailPageViewProps) {
   const globalGoal = run.goals.find((goal) => goal.parentGoalId === null) ?? run.goals[0];
@@ -68,9 +104,22 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
     (total, call) => total + (call.outputTokens ?? 0),
     0,
   );
+  const totalCostEstimate = run.modelCalls.reduce((total, call) => total + readModelCallCost(call), 0);
   const latestSandbox = run.sandboxSessions.at(-1);
   const latestUpdate = run.secondBrainUpdates.at(-1);
   const reportCount = run.agentSessions.filter((session) => session.outputPayload).length + run.workSessions.filter((session) => session.rollupReport).length;
+  const reviewSessions = run.agentSessions.filter((session) => {
+    const contract = session.outputContract?.toLowerCase();
+    return contract === "review_report" || Boolean(session.reviewKind) || Boolean(session.qualitySignal);
+  });
+  const arbitrationSessions = run.agentSessions.filter(
+    (session) => session.outputContract?.toLowerCase() === "arbitration_result",
+  );
+  const revisedVersions = run.artifacts.flatMap((artifact) =>
+    artifact.versions.filter(
+      (version) => version.revisedFromVersionId || version.revisionReason || version.revisionRequest,
+    ),
+  );
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-8 px-6 py-10 lg:px-10">
@@ -135,6 +184,24 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               >
                 Reports
               </Link>
+              <Link
+                href={`/runs/${run.id}/artifacts`}
+                className="rounded-full border border-amber-300/30 px-4 py-2 text-sm font-medium text-amber-100"
+              >
+                Artifacts
+              </Link>
+              <Link
+                href={`/runs/${run.id}/reviews`}
+                className="rounded-full border border-cyan-300/30 px-4 py-2 text-sm font-medium text-cyan-100"
+              >
+                Reviews
+              </Link>
+              <Link
+                href={`/runs/${run.id}/discussions`}
+                className="rounded-full border border-lime-300/30 px-4 py-2 text-sm font-medium text-lime-100"
+              >
+                Discussions
+              </Link>
             </div>
           </div>
 
@@ -143,6 +210,11 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
             <MetricCard label="Triggers" value={formatInteger(run.triggers.length)} />
             <MetricCard label="Actions" value={formatInteger(run.workflowActions.length)} />
             <MetricCard label="Decisions" value={formatInteger(run.decisions.length)} />
+            <MetricCard
+              label="Artifacts"
+              value={formatInteger(run.artifacts.length)}
+              hint={`${formatInteger(run.artifacts.reduce((total, artifact) => total + artifact.versions.length, 0))} versions`}
+            />
             <MetricCard
               label="Agent Sessions"
               value={formatInteger(run.agentSessions.length)}
@@ -154,9 +226,29 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               hint={`${formatInteger(run.workSessions.length)} work sessions`}
             />
             <MetricCard
+              label="Reviews"
+              value={formatInteger(reviewSessions.length)}
+              hint={`${formatInteger(arbitrationSessions.length)} arbitrations`}
+            />
+            <MetricCard
+              label="Discussions"
+              value={formatInteger(run.discussions.length)}
+              hint={`${formatInteger(run.discussions.reduce((total, discussion) => total + discussion.rounds.length, 0))} rounds`}
+            />
+            <MetricCard
+              label="Revisions"
+              value={formatInteger(revisedVersions.length)}
+              hint="artifact versions"
+            />
+            <MetricCard
               label="Tokens"
               value={formatInteger(totalInputTokens + totalOutputTokens)}
               hint={`${formatInteger(totalInputTokens)} in / ${formatInteger(totalOutputTokens)} out`}
+            />
+            <MetricCard
+              label="Cost"
+              value={formatCurrency(totalCostEstimate)}
+              hint="successful model calls only"
             />
             <MetricCard
               label="Memory Smoke"
@@ -195,6 +287,37 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
         </article>
 
         <div className="space-y-6">
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold text-white">Phase 05 Quality Loop</h2>
+                <p className="mt-1 text-sm text-slate-300">
+                  Reviews, discussions, arbitrations and artifact revisions visible from this run.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  href={`/runs/${run.id}/reviews`}
+                  className="rounded-full border border-cyan-300/30 px-4 py-2 text-sm font-medium text-cyan-100"
+                >
+                  Reviews
+                </Link>
+                <Link
+                  href={`/runs/${run.id}/discussions`}
+                  className="rounded-full border border-lime-300/30 px-4 py-2 text-sm font-medium text-lime-100"
+                >
+                  Discussions
+                </Link>
+              </div>
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              <MetricCard label="Quality signals" value={formatInteger(reviewSessions.filter((session) => session.qualitySignal).length)} />
+              <MetricCard label="Discussions" value={formatInteger(run.discussions.length)} />
+              <MetricCard label="Arbitrations" value={formatInteger(arbitrationSessions.length)} />
+              <MetricCard label="Artifact revisions" value={formatInteger(revisedVersions.length)} />
+            </div>
+          </article>
+
           <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
             <h2 className="text-xl font-semibold text-white">Model Calls</h2>
             <div className="mt-5 space-y-4">

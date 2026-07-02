@@ -11,6 +11,18 @@ triggers:
   decision_proposed:
     enabled: true
     source: decision
+  contradiction_detected:
+    enabled: true
+    source: agent_session
+  quality_score_below_threshold:
+    enabled: false
+    source: agent_session
+  decision_needs_arbitration:
+    enabled: true
+    source: agent_session
+  artifact_needs_revision:
+    enabled: true
+    source: agent_session
   all_required_goals_validated:
     enabled: true
     source: run

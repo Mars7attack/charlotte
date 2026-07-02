@@ -34,3 +34,16 @@ export function formatInteger(value: number | null | undefined): string {
 
   return new Intl.NumberFormat("fr-FR").format(value);
 }
+
+export function formatCurrency(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return "n/a";
+  }
+
+  return new Intl.NumberFormat("fr-FR", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 4,
+  }).format(value);
+}

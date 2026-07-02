@@ -13,4 +13,4 @@ goal_engine:
   enabled: true
 control_plane:
   enabled: true
-  max_iterations: 4
+  max_iterations: 16

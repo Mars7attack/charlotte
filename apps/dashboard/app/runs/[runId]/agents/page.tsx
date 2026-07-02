@@ -28,12 +28,20 @@ export default async function AgentsPage({ params }: AgentsPageProps) {
         <Link href={`/runs/${runId}`} className="text-sm font-medium text-emerald-200 hover:text-emerald-100">
           ← Retour au run
         </Link>
-        <div className="mt-4">
-          <p className="text-xs uppercase tracking-[0.28em] text-emerald-200">Agents</p>
-          <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
-          <p className="mt-2 text-sm text-slate-300">
-            Agents actifs, sessions associees et signaux d’execution Phase 03.
-          </p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.28em] text-emerald-200">Agents</p>
+            <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
+            <p className="mt-2 text-sm text-slate-300">
+              Agents actifs, sessions associees et signaux d’execution Phase 03.
+            </p>
+          </div>
+          <Link
+            href={`/runs/${runId}/artifacts`}
+            className="rounded-full border border-amber-300/30 px-4 py-2 text-sm font-medium text-amber-100"
+          >
+            Voir les artifacts
+          </Link>
         </div>
       </section>
 

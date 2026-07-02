@@ -79,3 +79,15 @@ def test_control_plane_post_goal_uses_goal_engine(client, db_session) -> None:
     assert response.status_code == 201
     payload = response.json()
     assert payload["goal"]["title"] == "Internal child goal"
+
+
+def test_control_plane_post_goal_returns_404_for_missing_run(client) -> None:
+    response = client.post(
+        "/runs/00000000-0000-0000-0000-000000000000/goals",
+        json={
+            "title": "Internal child goal",
+            "description": "Created from the internal API",
+        },
+    )
+
+    assert response.status_code == 404

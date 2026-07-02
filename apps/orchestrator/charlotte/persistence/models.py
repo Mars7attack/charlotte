@@ -111,6 +111,36 @@ class EventType(str, Enum):
     SUPERVISOR_ROLLUP_CREATED = "supervisor_rollup_created"
     REVIEW_REPORT_CREATED = "review_report_created"
     ROLE_SNAPSHOT_CREATED = "role_snapshot_created"
+    ARTIFACT_GENERATION_REQUESTED = "artifact_generation_requested"
+    ARTIFACT_GENERATION_STARTED = "artifact_generation_started"
+    ARTIFACT_CREATED = "artifact_created"
+    ARTIFACT_VERSION_CREATED = "artifact_version_created"
+    ARTIFACT_GENERATION_SKIPPED = "artifact_generation_skipped"
+    ARTIFACT_GENERATION_FAILED = "artifact_generation_failed"
+    ARTIFACT_VALIDATED = "artifact_validated"
+    ARTIFACT_VALIDATION_FAILED = "artifact_validation_failed"
+    ARTIFACT_REVIEW_REQUESTED = "artifact_review_requested"
+    ARTIFACT_REVIEW_COMPLETED = "artifact_review_completed"
+    REVIEW_REQUESTED = "review_requested"
+    REVIEW_STARTED = "review_started"
+    REVIEW_SKIPPED = "review_skipped"
+    QUALITY_SIGNAL_RECORDED = "quality_signal_recorded"
+    CONTRADICTION_DETECTED = "contradiction_detected"
+    DISCUSSION_REQUESTED = "discussion_requested"
+    DISCUSSION_STARTED = "discussion_started"
+    DISCUSSION_ROUND_STARTED = "discussion_round_started"
+    DISCUSSION_ROUND_COMPLETED = "discussion_round_completed"
+    DISCUSSION_COMPLETED = "discussion_completed"
+    DECISION_ARBITRATION_REQUESTED = "decision_arbitration_requested"
+    DECISION_ARBITRATION_STARTED = "decision_arbitration_started"
+    DECISION_ARBITRATION_COMPLETED = "decision_arbitration_completed"
+    DECISION_VALIDATED = "decision_validated"
+    DECISION_REJECTED = "decision_rejected"
+    DECISION_SUPERSEDED = "decision_superseded"
+    ARTIFACT_REVISION_REQUESTED = "artifact_revision_requested"
+    ARTIFACT_REVISION_STARTED = "artifact_revision_started"
+    ARTIFACT_REVISION_COMPLETED = "artifact_revision_completed"
+    ARTIFACT_REVISION_SKIPPED = "artifact_revision_skipped"
     TOOL_CALLED = "tool_called"
     CONTROL_LOOP_COMPLETED = "control_loop_completed"
     CONTROL_LOOP_PAUSED = "control_loop_paused"
@@ -123,6 +153,11 @@ class ContextPackType(str, Enum):
     TASK = "task"
     CONTINUATION = "continuation"
     SUPERVISOR_REVIEW = "supervisor_review"
+    ARTIFACT_GENERATION = "artifact_generation"
+    ARTIFACT_REVIEW = "artifact_review"
+    DISCUSSION = "discussion"
+    ARBITRATION = "arbitration"
+    ARTIFACT_REVISION = "artifact_revision"
     MEMORY = "memory"
 
 
@@ -176,6 +211,10 @@ class TriggerType(str, Enum):
     GOAL_READY_FOR_REVIEW = "goal_ready_for_review"
     GOAL_NEEDS_ARBITRATION = "goal_needs_arbitration"
     DECISION_PROPOSED = "decision_proposed"
+    CONTRADICTION_DETECTED = "contradiction_detected"
+    QUALITY_SCORE_BELOW_THRESHOLD = "quality_score_below_threshold"
+    DECISION_NEEDS_ARBITRATION = "decision_needs_arbitration"
+    ARTIFACT_NEEDS_REVISION = "artifact_needs_revision"
     ALL_REQUIRED_GOALS_VALIDATED = "all_required_goals_validated"
 
 
@@ -188,8 +227,10 @@ class TriggerStatus(str, Enum):
 
 class WorkflowActionType(str, Enum):
     WORK_SESSION = "work_session"
+    ARTIFACT_GENERATION = "artifact_generation"
     REVIEW_TASK = "review_task"
     DECISION_ARBITRATION = "decision_arbitration"
+    ARTIFACT_REVISION = "artifact_revision"
     RUN_FINALIZATION = "run_finalization"
     SUBAGENT_TASK = "subagent_task"
     CROSS_TEAM_DISCUSSION = "cross_team_discussion"
@@ -207,6 +248,28 @@ class WorkflowActionStatus(str, Enum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     SKIPPED = "skipped"
+
+
+class ArtifactType(str, Enum):
+    PROJECT_BRIEF = "project_brief"
+    PRODUCT_SCOPE_MVP = "product_scope_mvp"
+    TECHNICAL_ARCHITECTURE_BRIEF = "technical_architecture_brief"
+    TEST_STRATEGY_DRAFT = "test_strategy_draft"
+    DECISION_LOG = "decision_log"
+
+
+class ArtifactStatus(str, Enum):
+    DRAFT = "draft"
+    NEEDS_REVIEW = "needs_review"
+    REVIEWED = "reviewed"
+    NEEDS_REVISION = "needs_revision"
+    SUPERSEDED = "superseded"
+    FAILED = "failed"
+
+
+class ArtifactContentFormat(str, Enum):
+    MARKDOWN = "markdown"
+    JSON = "json"
 
 
 class WorkSessionStatus(str, Enum):
@@ -290,9 +353,11 @@ class Run(Base):
     workflow_actions: Mapped[list["WorkflowAction"]] = relationship(back_populates="run")
     work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="run")
     decisions: Mapped[list["Decision"]] = relationship(back_populates="run")
+    artifacts: Mapped[list["Artifact"]] = relationship(back_populates="run")
     role_snapshots: Mapped[list["RoleSnapshot"]] = relationship(back_populates="run")
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="run")
     graph_checkpoints: Mapped[list["GraphCheckpoint"]] = relationship(back_populates="run")
+    discussions: Mapped[list["Discussion"]] = relationship(back_populates="run")
 
 
 class Agent(Base):
@@ -313,6 +378,8 @@ class Agent(Base):
     atoms: Mapped[list["KnowledgeAtom"]] = relationship(back_populates="created_by_agent")
     owned_work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="owner_agent")
     owned_decisions: Mapped[list["Decision"]] = relationship(back_populates="owner_agent")
+    owned_artifacts: Mapped[list["Artifact"]] = relationship(back_populates="owner_agent")
+    created_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(back_populates="created_by_agent")
 
 
 class AgentSession(Base):
@@ -320,8 +387,11 @@ class AgentSession(Base):
     __table_args__ = (
         Index("ix_agent_sessions_run_id_agent_id_created_at", "run_id", "agent_id", "created_at"),
         Index("ix_agent_sessions_work_session_id", "work_session_id"),
+        Index("ix_agent_sessions_workflow_action_id", "workflow_action_id"),
         Index("ix_agent_sessions_output_contract", "output_contract"),
         Index("ix_agent_sessions_validation_status", "validation_status"),
+        Index("ix_agent_sessions_review_kind_quality_signal", "review_kind", "quality_signal"),
+        Index("ix_agent_sessions_dedupe_key", "dedupe_key"),
     )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
@@ -329,6 +399,9 @@ class AgentSession(Base):
     agent_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("agents.id"))
     work_session_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("work_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    workflow_action_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
     )
     context_pack_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("context_packs.id", ondelete="SET NULL"), nullable=True
@@ -338,6 +411,18 @@ class AgentSession(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     output_contract: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quality_signal: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_artifact_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_artifact_version_id: Mapped[str | None] = mapped_column(
+        UUIDColumn,
+        ForeignKey("artifact_versions.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
+    source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     output_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     validation_status: Mapped[ValidationStatus | None] = mapped_column(
         enum_type(ValidationStatus), nullable=True
@@ -350,12 +435,32 @@ class AgentSession(Base):
     run: Mapped[Run] = relationship(back_populates="agent_sessions")
     agent: Mapped[Agent] = relationship(back_populates="sessions")
     work_session: Mapped["WorkSession | None"] = relationship(back_populates="agent_sessions")
+    workflow_action: Mapped["WorkflowAction | None"] = relationship(back_populates="agent_sessions")
     context_pack: Mapped["ContextPack | None"] = relationship(back_populates="agent_sessions")
     model_calls: Mapped[list["ModelCall"]] = relationship(back_populates="agent_session")
     sandboxes: Mapped[list["SandboxSession"]] = relationship(back_populates="agent_session")
     grants: Mapped[list["CapabilityGrant"]] = relationship(back_populates="agent_session")
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="agent_session")
-    proposed_decisions: Mapped[list["Decision"]] = relationship(back_populates="source_agent_session")
+    proposed_decisions: Mapped[list["Decision"]] = relationship(
+        back_populates="source_agent_session",
+        foreign_keys=lambda: [Decision.source_agent_session_id],
+    )
+    arbitrated_decisions: Mapped[list["Decision"]] = relationship(
+        back_populates="source_arbitration_agent_session",
+        foreign_keys=lambda: [Decision.source_arbitration_agent_session_id],
+    )
+    reviewed_artifact: Mapped["Artifact | None"] = relationship(
+        back_populates="review_sessions",
+        foreign_keys=lambda: [AgentSession.reviewed_artifact_id],
+    )
+    reviewed_artifact_version: Mapped["ArtifactVersion | None"] = relationship(
+        back_populates="review_sessions",
+        foreign_keys=lambda: [AgentSession.reviewed_artifact_version_id],
+    )
+    source_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(
+        back_populates="source_agent_session",
+        foreign_keys=lambda: [ArtifactVersion.source_agent_session_id],
+    )
 
 
 class Goal(Base):
@@ -396,6 +501,8 @@ class Goal(Base):
     context_packs: Mapped[list["ContextPack"]] = relationship(back_populates="goal")
     work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="goal")
     decisions: Mapped[list["Decision"]] = relationship(back_populates="goal")
+    artifacts: Mapped[list["Artifact"]] = relationship(back_populates="goal")
+    discussions: Mapped[list["Discussion"]] = relationship(back_populates="goal")
 
 
 class GoalStatusHistory(Base):
@@ -452,6 +559,7 @@ class ContextPack(Base):
     goal: Mapped[Goal] = relationship(back_populates="context_packs")
     input_to_work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="input_context_pack")
     agent_sessions: Mapped[list[AgentSession]] = relationship(back_populates="context_pack")
+    source_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(back_populates="source_context_pack")
 
 
 class ModelCall(Base):
@@ -474,6 +582,7 @@ class ModelCall(Base):
 
     run: Mapped[Run] = relationship(back_populates="model_calls")
     agent_session: Mapped[AgentSession] = relationship(back_populates="model_calls")
+    source_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(back_populates="source_model_call")
 
 
 class MetricsSnapshot(Base):
@@ -620,6 +729,7 @@ class Trigger(Base):
     run: Mapped[Run] = relationship(back_populates="triggers")
     source_event: Mapped[Event | None] = relationship(back_populates="trigger_sources")
     actions: Mapped[list["WorkflowAction"]] = relationship(back_populates="trigger")
+    discussions: Mapped[list["Discussion"]] = relationship(back_populates="trigger")
 
 
 class WorkflowAction(Base):
@@ -648,9 +758,13 @@ class WorkflowAction(Base):
 
     run: Mapped[Run] = relationship(back_populates="workflow_actions")
     trigger: Mapped[Trigger | None] = relationship(back_populates="actions")
+    agent_sessions: Mapped[list["AgentSession"]] = relationship(back_populates="workflow_action")
+    artifacts: Mapped[list["Artifact"]] = relationship(back_populates="workflow_action")
     work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="workflow_action")
     decisions: Mapped[list["Decision"]] = relationship(back_populates="workflow_action")
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="workflow_action")
+    source_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(back_populates="source_workflow_action")
+    discussions: Mapped[list["Discussion"]] = relationship(back_populates="workflow_action")
 
 
 class WorkSession(Base):
@@ -688,6 +802,7 @@ class WorkSession(Base):
     input_context_pack: Mapped[ContextPack | None] = relationship(back_populates="input_to_work_sessions")
     agent_sessions: Mapped[list[AgentSession]] = relationship(back_populates="work_session")
     proposed_decisions: Mapped[list["Decision"]] = relationship(back_populates="source_work_session")
+    source_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(back_populates="source_work_session")
 
 
 class Decision(Base):
@@ -696,6 +811,8 @@ class Decision(Base):
         Index("ix_decisions_run_id_status_created_at", "run_id", "status", "created_at"),
         Index("ix_decisions_source_agent_session_id", "source_agent_session_id"),
         Index("ix_decisions_source_work_session_id", "source_work_session_id"),
+        Index("ix_decisions_source_arbitration_agent_session_id", "source_arbitration_agent_session_id"),
+        Index("ix_decisions_source_discussion_id", "source_discussion_id"),
     )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
@@ -710,6 +827,12 @@ class Decision(Base):
     source_work_session_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("work_sessions.id", ondelete="SET NULL"), nullable=True
     )
+    source_arbitration_agent_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("agent_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    source_discussion_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("discussions.id", ondelete="SET NULL"), nullable=True
+    )
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
     status: Mapped[DecisionStatus] = mapped_column(enum_type(DecisionStatus))
@@ -718,6 +841,7 @@ class Decision(Base):
     rationale: Mapped[str] = mapped_column(Text)
     alternatives_considered: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    arbitration_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     supersedes_decision_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("decisions.id", ondelete="SET NULL"), nullable=True
     )
@@ -727,8 +851,16 @@ class Decision(Base):
     run: Mapped[Run] = relationship(back_populates="decisions")
     workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="decisions")
     goal: Mapped[Goal | None] = relationship(back_populates="decisions")
-    source_agent_session: Mapped[AgentSession | None] = relationship(back_populates="proposed_decisions")
+    source_agent_session: Mapped[AgentSession | None] = relationship(
+        back_populates="proposed_decisions",
+        foreign_keys=lambda: [Decision.source_agent_session_id],
+    )
     source_work_session: Mapped[WorkSession | None] = relationship(back_populates="proposed_decisions")
+    source_arbitration_agent_session: Mapped[AgentSession | None] = relationship(
+        back_populates="arbitrated_decisions",
+        foreign_keys=lambda: [Decision.source_arbitration_agent_session_id],
+    )
+    source_discussion: Mapped["Discussion | None"] = relationship(back_populates="decisions")
     owner_agent: Mapped[Agent] = relationship(back_populates="owned_decisions")
     supersedes_decision: Mapped["Decision | None"] = relationship(
         remote_side=lambda: [Decision.id],
@@ -757,6 +889,207 @@ class RoleSnapshot(Base):
         back_populates="superseded_by",
     )
     superseded_by: Mapped[list["RoleSnapshot"]] = relationship(back_populates="supersedes_snapshot")
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+    __table_args__ = (
+        UniqueConstraint("run_id", "artifact_key", name="uq_artifacts_run_key"),
+        Index("ix_artifacts_run_id_artifact_type_status_created_at", "run_id", "artifact_type", "status", "created_at"),
+        Index("ix_artifacts_run_id_goal_id", "run_id", "goal_id"),
+        Index("ix_artifacts_current_version_id", "current_version_id"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    goal_id: Mapped[str | None] = mapped_column(UUIDColumn, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True)
+    workflow_action_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(Text)
+    artifact_key: Mapped[str] = mapped_column(Text)
+    artifact_type: Mapped[ArtifactType] = mapped_column(enum_type(ArtifactType))
+    status: Mapped[ArtifactStatus] = mapped_column(enum_type(ArtifactStatus))
+    owner_agent_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
+    )
+    current_version_id: Mapped[str | None] = mapped_column(
+        UUIDColumn,
+        ForeignKey("artifact_versions.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
+    metadata_payload: Mapped[dict[str, Any]] = mapped_column("metadata", JSON_VARIANT, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="artifacts")
+    goal: Mapped[Goal | None] = relationship(back_populates="artifacts")
+    workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="artifacts")
+    owner_agent: Mapped[Agent | None] = relationship(back_populates="owned_artifacts")
+    current_version: Mapped["ArtifactVersion | None"] = relationship(
+        back_populates="current_for_artifacts",
+        foreign_keys=lambda: [Artifact.current_version_id],
+        post_update=True,
+    )
+    review_sessions: Mapped[list["AgentSession"]] = relationship(
+        back_populates="reviewed_artifact",
+        foreign_keys=lambda: [AgentSession.reviewed_artifact_id],
+    )
+    versions: Mapped[list["ArtifactVersion"]] = relationship(
+        back_populates="artifact",
+        foreign_keys=lambda: [ArtifactVersion.artifact_id],
+        order_by=lambda: ArtifactVersion.version_number.asc(),
+    )
+
+
+class ArtifactVersion(Base):
+    __tablename__ = "artifact_versions"
+    __table_args__ = (
+        UniqueConstraint("artifact_id", "version_number", name="uq_artifact_versions_number"),
+        UniqueConstraint("artifact_id", "dedupe_key", name="uq_artifact_versions_dedupe"),
+        Index("ix_artifact_versions_artifact_id_content_hash", "artifact_id", "content_hash"),
+        Index("ix_artifact_versions_artifact_id_source_hash_contract_version", "artifact_id", "source_hash", "contract_version"),
+        Index("ix_artifact_versions_created_at", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    artifact_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("artifacts.id", ondelete="CASCADE"))
+    version_number: Mapped[int] = mapped_column()
+    title: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    content_format: Mapped[ArtifactContentFormat] = mapped_column(enum_type(ArtifactContentFormat))
+    content_hash: Mapped[str] = mapped_column(Text)
+    dedupe_key: Mapped[str] = mapped_column(Text)
+    source_hash: Mapped[str] = mapped_column(Text)
+    contract_version: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    structured_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    validation_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    validation_status: Mapped[ValidationStatus | None] = mapped_column(enum_type(ValidationStatus), nullable=True)
+    validation_errors: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    created_by_agent_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
+    )
+    source_workflow_action_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
+    )
+    source_work_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("work_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    source_agent_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("agent_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    source_context_pack_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("context_packs.id", ondelete="SET NULL"), nullable=True
+    )
+    source_model_call_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("model_calls.id", ondelete="SET NULL"), nullable=True
+    )
+    revised_from_version_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("artifact_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    revision_request: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    revision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    artifact: Mapped[Artifact] = relationship(
+        back_populates="versions",
+        foreign_keys=lambda: [ArtifactVersion.artifact_id],
+    )
+    current_for_artifacts: Mapped[list[Artifact]] = relationship(
+        back_populates="current_version",
+        foreign_keys=lambda: [Artifact.current_version_id],
+    )
+    created_by_agent: Mapped[Agent | None] = relationship(back_populates="created_artifact_versions")
+    source_workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="source_artifact_versions")
+    source_work_session: Mapped[WorkSession | None] = relationship(back_populates="source_artifact_versions")
+    source_agent_session: Mapped[AgentSession | None] = relationship(
+        back_populates="source_artifact_versions",
+        foreign_keys=lambda: [ArtifactVersion.source_agent_session_id],
+    )
+    source_context_pack: Mapped[ContextPack | None] = relationship(back_populates="source_artifact_versions")
+    source_model_call: Mapped[ModelCall | None] = relationship(back_populates="source_artifact_versions")
+    review_sessions: Mapped[list["AgentSession"]] = relationship(
+        back_populates="reviewed_artifact_version",
+        foreign_keys=lambda: [AgentSession.reviewed_artifact_version_id],
+    )
+    revised_from_version: Mapped["ArtifactVersion | None"] = relationship(
+        remote_side=lambda: [ArtifactVersion.id],
+        back_populates="revised_versions",
+        foreign_keys=lambda: [ArtifactVersion.revised_from_version_id],
+    )
+    revised_versions: Mapped[list["ArtifactVersion"]] = relationship(
+        back_populates="revised_from_version",
+        foreign_keys=lambda: [ArtifactVersion.revised_from_version_id],
+    )
+
+
+class Discussion(Base):
+    __tablename__ = "discussions"
+    __table_args__ = (
+        Index("ix_discussions_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_discussions_goal_id_created_at", "goal_id", "created_at"),
+        Index("ix_discussions_workflow_action_id", "workflow_action_id"),
+        Index("ix_discussions_dedupe_key", "dedupe_key"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    goal_id: Mapped[str | None] = mapped_column(UUIDColumn, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True)
+    trigger_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("triggers.id", ondelete="SET NULL"), nullable=True
+    )
+    workflow_action_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(Text)
+    objective: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="created")
+    participants: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    budget_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    max_rounds: Mapped[int] = mapped_column(default=4)
+    rounds_completed: Mapped[int] = mapped_column(default=0)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    decision_output: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="discussions")
+    goal: Mapped[Goal | None] = relationship(back_populates="discussions")
+    trigger: Mapped[Trigger | None] = relationship(back_populates="discussions")
+    workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="discussions")
+    rounds: Mapped[list["DiscussionRound"]] = relationship(back_populates="discussion")
+    decisions: Mapped[list["Decision"]] = relationship(back_populates="source_discussion")
+
+
+class DiscussionRound(Base):
+    __tablename__ = "discussion_rounds"
+    __table_args__ = (
+        UniqueConstraint("discussion_id", "round_number", name="uq_discussion_rounds_number"),
+        Index("ix_discussion_rounds_discussion_id_created_at", "discussion_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    discussion_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("discussions.id", ondelete="CASCADE"))
+    round_number: Mapped[int] = mapped_column()
+    round_type: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="created")
+    facilitator_role: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    messages: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_agent_session_ids: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    source_model_call_ids: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    discussion: Mapped[Discussion] = relationship(back_populates="rounds")
 
 
 class ToolCall(Base):

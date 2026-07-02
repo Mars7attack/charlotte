@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from charlotte.agents.project_director import ensure_project_director_agent
@@ -22,6 +24,7 @@ class SuccessfulClient:
             content="Summary\n- one\n- two\n- three",
             input_tokens=120,
             output_tokens=60,
+            cost=Decimal("0.0123"),
             latency_ms=321,
             payload={},
         )
@@ -59,7 +62,36 @@ class RetryThenSuccessClient:
             content="Summary\n- fallback worked",
             input_tokens=111,
             output_tokens=44,
+            cost=Decimal("0.0222"),
             latency_ms=222,
+            payload={},
+        )
+
+
+class MultiFallbackClient:
+    def __init__(self) -> None:
+        self.seen_requests: list[dict[str, object]] = []
+
+    def chat_completion(self, **kwargs: object) -> ChatCompletionResult:
+        self.seen_requests.append(
+            {
+                "model": str(kwargs.get("model")),
+                "provider": kwargs.get("provider"),
+            }
+        )
+        if len(self.seen_requests) < 3:
+            raise OpenRouterProviderError(
+                "rate limited",
+                payload={"message": "rate limited", "status_code": 429},
+                latency_ms=50,
+            )
+        return ChatCompletionResult(
+            model=str(kwargs.get("model")),
+            content="Summary\n- tertiary fallback worked",
+            input_tokens=50,
+            output_tokens=25,
+            cost=Decimal("0.0333"),
+            latency_ms=100,
             payload={},
         )
 
@@ -82,6 +114,7 @@ class RetrySameModelThenSuccessClient:
             content="Summary\n- retry on same model worked",
             input_tokens=111,
             output_tokens=44,
+            cost=Decimal("0.0222"),
             latency_ms=222,
             payload={},
         )
@@ -137,7 +170,10 @@ def test_model_router_persists_successful_call(db_session) -> None:
     assert result.model_call_id
     route = settings.models_config["routes"]["project_director"]
     assert client.seen_models == [route.get("primary") or route.get("primary_model")]
-    assert db_session.get(type(run).model_calls.property.mapper.class_, result.model_call_id).status == ModelCallStatus.COMPLETED
+    model_call = db_session.get(type(run).model_calls.property.mapper.class_, result.model_call_id)
+    assert model_call.status == ModelCallStatus.COMPLETED
+    assert model_call.cost_estimate == Decimal("0.0123")
+    assert model_call.params["response_cost"] == "0.0123"
 
 
 def test_model_router_persists_failed_call(db_session) -> None:
@@ -230,6 +266,56 @@ def test_model_router_retries_same_model_before_fallback(db_session) -> None:
     assert run.model_calls[0].params["retry_same_model"] is True
     assert run.model_calls[1].status == ModelCallStatus.COMPLETED
     assert run.model_calls[1].params["fallback_used"] is False
+
+
+def test_model_router_supports_multiple_fallbacks_with_provider_preferences(db_session) -> None:
+    settings, run, agent, agent_session = create_session_stack(db_session)
+    run.config = {
+        "models": {
+            "project_director": {
+                "primary": "google/gemma-4-31b-it:free",
+                "fallback": "openai/gpt-oss-120b:free",
+                "fallbacks": [
+                    {
+                        "model": "google/gemma-4-26b-a4b-it:free",
+                        "provider": {"order": ["google-ai-studio"], "allow_fallbacks": True},
+                    }
+                ],
+                "retry_policy": {
+                    "allow_fallback": True,
+                    "max_attempts_per_model": 1,
+                    "backoff_ms": 0,
+                    "retriable_status_codes": [429],
+                },
+            }
+        }
+    }
+    db_session.commit()
+
+    client = MultiFallbackClient()
+    router = ModelRouter(
+        session=db_session,
+        settings=settings,
+        event_store=EventStore(db_session),
+        client=client,
+    )
+
+    result = router.chat_for_agent(
+        run_id=run.id,
+        agent_id=agent.id,
+        agent_session_id=agent_session.id,
+        role="project_director",
+        messages=[{"role": "user", "content": "hello"}],
+    )
+    db_session.commit()
+
+    assert [request["model"] for request in client.seen_requests] == [
+        "google/gemma-4-31b-it:free",
+        "openai/gpt-oss-120b:free",
+        "google/gemma-4-26b-a4b-it:free",
+    ]
+    assert client.seen_requests[-1]["provider"] == {"order": ["google-ai-studio"], "allow_fallbacks": True}
+    assert result.model == "google/gemma-4-26b-a4b-it:free"
 
 
 def test_model_router_marks_call_failed_when_client_raises_runtime_error(db_session) -> None:

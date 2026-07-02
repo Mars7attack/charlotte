@@ -143,3 +143,43 @@ def test_dispatcher_creates_work_session_and_decision_once(db_session) -> None:
     review_actions = [action for action in run.workflow_actions if action.action_type == WorkflowActionType.REVIEW_TASK]
     assert len(review_actions) == 1
     assert review_actions[0].output_payload["review_mode"] == "phase02_fallback"
+
+
+def test_dispatcher_finalizes_phase03_goal_after_domain_work(db_session) -> None:
+    settings = get_settings()
+    event_store = EventStore(db_session)
+    project_director = ensure_project_director_agent(db_session, settings)
+    run = Run(
+        title="Phase 03 Goal Finalization",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Control plane goal",
+        config={"graph_mode": "goal_control_plane"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal_engine = GoalEngine(session=db_session, settings=settings, event_store=event_store)
+    goal = goal_engine.create_goal(
+        run_id=run.id,
+        title="Product discovery scope",
+        description="Run the Product work session.",
+        created_by="test",
+        priority=GoalPriority.REQUIRED,
+        owner_agent_id=project_director.id,
+        validation_criteria={"manual_review_required": True, "phase03": {"domain": "product"}},
+        blockers=[{"label": "Phase 03 product domain session required", "critical": True}],
+        initial_status=GoalStatus.BLOCKED,
+    )
+    db_session.commit()
+
+    dispatcher = ActionDispatcher(
+        session=db_session,
+        event_store=event_store,
+        goal_engine=goal_engine,
+    )
+    dispatcher._finalize_phase03_goal(goal)
+    db_session.commit()
+
+    assert goal.status == GoalStatus.VALIDATED
+    assert goal.blockers == []

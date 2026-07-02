@@ -77,8 +77,11 @@ export function ControlPlanePanels({
           goalId: decision.goalId,
           sourceAgentSessionId: decision.sourceAgentSessionId,
           sourceWorkSessionId: decision.sourceWorkSessionId,
+          sourceDiscussionId: decision.sourceDiscussionId,
+          sourceArbitrationAgentSessionId: decision.sourceArbitrationAgentSessionId,
           rationale: decision.rationale,
           alternatives: decision.alternativesConsidered,
+          arbitrationPayload: decision.arbitrationPayload,
           payload: decision.payload,
         },
       }))} />

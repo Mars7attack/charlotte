@@ -22,14 +22,18 @@ allowed_transitions:
     - blocked
     - needs_input
     - needs_review
+    - validated
     - cancelled
   blocked:
     - in_progress
     - needs_input
+    - needs_review
+    - needs_arbitration
   needs_input:
     - in_progress
     - cancelled
   needs_review:
+    - in_progress
     - validated
     - rejected
     - needs_arbitration
@@ -37,6 +41,8 @@ allowed_transitions:
     - in_progress
     - validated
   validated:
+    - in_progress
+    - needs_review
     - superseded
 validation:
   require_global_goal: true

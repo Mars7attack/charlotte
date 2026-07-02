@@ -8,7 +8,7 @@ from charlotte.config.settings import get_settings
 from charlotte.graph.bootstrap_observable_run import build_bootstrap_observable_run_graph
 from charlotte.graph.goal_control_plane_run import build_goal_control_plane_run_graph
 from charlotte.graph.nodes import BootstrapObservableNodes, GoalControlPlaneNodes
-from charlotte.llm.openrouter import ChatCompletionResult
+from charlotte.llm.openrouter import ChatCompletionResult, OpenRouterProviderError
 from charlotte.persistence.models import (
     Goal,
     GoalPriority,
@@ -164,6 +164,7 @@ def fake_chat_completion(self, **_: object) -> ChatCompletionResult:
         content=content,
         input_tokens=100,
         output_tokens=40,
+        cost=None,
         latency_ms=200,
         payload={},
     )
@@ -247,6 +248,9 @@ def test_goal_control_plane_graph_persists_control_plane_chain(db_session, monke
     assert len(run.workflow_actions) >= 2
     assert len(run.work_sessions) >= 2
     assert len(run.decisions) >= 2
+    assert len(run.artifacts) == 5
+    assert all(artifact.current_version_id for artifact in run.artifacts)
+    assert all(artifact.current_version is not None for artifact in run.artifacts)
     assert len(run.role_snapshots) >= 5
     assert {work_session.domain for work_session in run.work_sessions} >= {"product", "cto"}
     assert all(agent_session.output_contract for agent_session in run.agent_sessions if agent_session.work_session_id)
@@ -256,6 +260,8 @@ def test_goal_control_plane_graph_persists_control_plane_chain(db_session, monke
     assert "supervisor_rollup_created" in event_types
     assert "agent_output_validated" in event_types
     assert "review_report_created" in event_types
+    assert "artifact_version_created" in event_types
+    assert "artifact_review_completed" in event_types
     assert "control_loop_completed" in event_types or "control_loop_paused" in event_types
 
 
@@ -393,12 +399,68 @@ def test_continue_run_resumes_from_checkpoint_without_replaying_llm(db_session, 
     assert latest_checkpoint.checkpoint_status == GraphCheckpointStatus.COMPLETED
     assert latest_checkpoint.resume_node_name == "dispatch_next_action"
 
-    max_iterations["value"] = 4
+    max_iterations["value"] = 16
     _invoke_run_graph(run.id, resume=True)
     db_session.refresh(run)
 
     assert run.status == RunStatus.COMPLETED
     assert run.stop_reason == "actions_drained"
+    required_goals = [goal for goal in run.goals if goal.priority == GoalPriority.REQUIRED]
+    assert required_goals
+    assert all(goal.status == GoalStatus.VALIDATED for goal in required_goals)
     assert seen_roles.count("project_director") == 1
     assert {"product_supervisor", "cto_supervisor"}.issubset(set(seen_roles))
     assert len(run.workflow_actions) >= 2
+
+
+def test_resume_does_not_mark_run_completed_when_failed_actions_remain(db_session, monkeypatch) -> None:
+    settings = get_settings()
+
+    def partial_failure_chat_completion(self, **_: object) -> ChatCompletionResult:
+        messages = _.get("messages") or []
+        system_prompt = str(messages[0]["content"]) if messages else ""
+        if "CTO Architecture Agent" in system_prompt:
+            raise OpenRouterProviderError(
+                "OpenRouter chat completion failed.",
+                payload={"message": "OpenRouter chat completion failed.", "status_code": 429},
+                latency_ms=50,
+            )
+        return fake_chat_completion(self, **_)
+
+    monkeypatch.setattr("charlotte.llm.openrouter.OpenRouterClient.chat_completion", partial_failure_chat_completion)
+    monkeypatch.setattr("charlotte.workers.jobs.settings", settings)
+
+    run = Run(
+        title="Goal Control Plane Failure Resume",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours en fiches de revision.",
+        mode="goal_control_plane",
+        status=RunStatus.CREATED,
+        global_goal="Drive a control plane run",
+        config={"graph_mode": "goal_control_plane"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal = Goal(
+        run_id=run.id,
+        title="Global goal",
+        description="Goal",
+        status=GoalStatus.NOT_STARTED,
+        priority=GoalPriority.REQUIRED,
+        participants=["project_director"],
+        validation_criteria={},
+        blockers=[],
+        created_by="test",
+    )
+    db_session.add(goal)
+    db_session.commit()
+
+    _invoke_run_graph(run.id)
+    db_session.refresh(run)
+    assert run.status == RunStatus.FAILED
+
+    _invoke_run_graph(run.id, resume=True)
+    db_session.refresh(run)
+
+    assert run.status == RunStatus.RUNNING
+    assert run.stop_reason == "failed_actions_present"
+    assert any(event.event_type.value == "control_loop_paused" for event in run.events)

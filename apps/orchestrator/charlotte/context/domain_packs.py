@@ -6,8 +6,22 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from charlotte.artifacts.contracts import ArtifactTypeSpec
+from charlotte.artifacts.sources import ArtifactSourceBundle
 from charlotte.persistence.event_store import EventStore
-from charlotte.persistence.models import ContextPack, ContextPackType, Decision, Event, EventType, Goal, RoleSnapshot, Run, WorkSession
+from charlotte.persistence.models import (
+    Artifact,
+    AgentSession,
+    ContextPack,
+    ContextPackType,
+    Decision,
+    Event,
+    EventType,
+    Goal,
+    RoleSnapshot,
+    Run,
+    WorkSession,
+)
 from charlotte.second_brain.store import SecondBrainStore
 
 
@@ -228,6 +242,155 @@ class DomainContextBuilder:
             payload=payload,
         )
 
+    def build_artifact_generation_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        spec: ArtifactTypeSpec,
+        source_bundle: ArtifactSourceBundle,
+    ) -> ContextPack:
+        payload = {
+            "schema_name": "context_pack",
+            "schema_version": "phase04.v1",
+            "contract_version": "1.0",
+            "type": "artifact_generation",
+            "artifact": {
+                "artifact_key": spec.artifact_key,
+                "artifact_type": spec.artifact_type,
+                "contract_name": spec.contract_name,
+                "owner_role": spec.owner_role,
+            },
+            "global_goal": run.global_goal,
+            "initial_prompt": run.initial_prompt,
+            "goal": {
+                "id": goal.id,
+                "title": goal.title,
+                "description": goal.description,
+                "status": goal.status.value,
+                "validation_criteria": goal.validation_criteria,
+            },
+            "product_rollup": source_bundle.product_work_session.rollup_report,
+            "cto_rollup": source_bundle.cto_work_session.rollup_report,
+            "decisions": [
+                {
+                    "id": decision.id,
+                    "title": decision.title,
+                    "status": decision.status.value,
+                    "decision_type": decision.decision_type.value,
+                    "payload": decision.payload,
+                    "rationale": decision.rationale,
+                }
+                for decision in source_bundle.decisions
+            ],
+            "role_snapshots": [
+                {
+                    "id": snapshot.id,
+                    "role": snapshot.role.value,
+                    "content": snapshot.content,
+                }
+                for snapshot in source_bundle.role_snapshots
+            ],
+            "review_reports": [session.output_payload for session in source_bundle.review_reports if session.output_payload],
+            "input_sources": source_bundle.source_ref_payloads(),
+        }
+        input_sources = [f"{ref.source_type}:{ref.source_id}" for ref in source_bundle.source_refs]
+        return self._persist_pack(
+            run_id=run.id,
+            goal_id=goal.id,
+            agent_id=agent_id,
+            context_type=ContextPackType.ARTIFACT_GENERATION,
+            input_sources=input_sources,
+            payload=payload,
+        )
+
+    def build_artifact_review_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        artifact: Artifact,
+        version,
+        spec: ArtifactTypeSpec,
+    ) -> ContextPack:
+        current_artifacts = self.session.scalars(
+            select(Artifact).where(Artifact.run_id == run.id).order_by(Artifact.created_at.asc())
+        ).all()
+        review_reports = self.session.scalars(
+            select(AgentSession)
+            .where(AgentSession.run_id == run.id, AgentSession.output_contract == "review_report")
+            .order_by(AgentSession.created_at.asc())
+        ).all()
+        payload = {
+            "schema_name": "context_pack",
+            "schema_version": "phase04.v1",
+            "contract_version": "1.0",
+            "type": "artifact_review",
+            "artifact": {
+                "artifact_id": artifact.id,
+                "artifact_key": artifact.artifact_key,
+                "artifact_type": spec.artifact_type,
+                "artifact_status": artifact.status.value,
+                "current_version_id": version.id,
+                "structured_payload": version.structured_payload,
+                "markdown": version.content,
+                "source_refs": version.source_refs,
+            },
+            "other_current_artifacts": [
+                {
+                    "artifact_id": item.id,
+                    "artifact_key": item.artifact_key,
+                    "artifact_type": item.artifact_type.value,
+                    "status": item.status.value,
+                    "current_version_id": item.current_version_id,
+                }
+                for item in current_artifacts
+                if item.id != artifact.id
+            ],
+            "goal": {
+                "id": goal.id,
+                "title": goal.title,
+                "description": goal.description,
+                "validation_criteria": goal.validation_criteria,
+            },
+            "latest_review_reports": [session.output_payload for session in review_reports if session.output_payload],
+        }
+        input_sources = [f"artifact:{artifact.id}", f"artifact_version:{version.id}"]
+        input_sources.extend(
+            f"{ref['source_type']}:{ref['source_id']}"
+            for ref in (version.source_refs or [])
+            if isinstance(ref, dict) and ref.get("source_type") and ref.get("source_id")
+        )
+        return self._persist_pack(
+            run_id=run.id,
+            goal_id=goal.id,
+            agent_id=agent_id,
+            context_type=ContextPackType.ARTIFACT_REVIEW,
+            input_sources=input_sources,
+            payload=payload,
+        )
+
+    def build_custom_pack(
+        self,
+        *,
+        run: Run,
+        goal: Goal,
+        agent_id: str,
+        context_type: str,
+        input_sources: list[str],
+        payload: dict[str, Any],
+    ) -> ContextPack:
+        return self._persist_pack(
+            run_id=run.id,
+            goal_id=goal.id,
+            agent_id=agent_id,
+            context_type=ContextPackType(context_type),
+            input_sources=input_sources,
+            payload=payload,
+        )
+
     def _persist_pack(
         self,
         *,
@@ -247,7 +410,7 @@ class DomainContextBuilder:
             input_sources=input_sources,
             content=content,
             token_estimate=max(1, len(content) // 4),
-            created_by="context_broker.phase03",
+            created_by=f"context_broker.{context_type.value}",
         )
         self.session.add(pack)
         self.session.flush()

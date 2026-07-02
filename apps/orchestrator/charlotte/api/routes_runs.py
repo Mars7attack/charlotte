@@ -3,14 +3,17 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
+from sqlalchemy.inspection import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from charlotte.agents.project_director import ensure_project_director_agent
+from charlotte.artifacts.contracts import artifact_spec_by_key
 from charlotte.config.settings import get_settings
 from charlotte.goals.engine import GoalEngine
 from charlotte.persistence.db import get_db_session
@@ -18,9 +21,13 @@ from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
     Agent,
     AgentSession,
+    Artifact,
+    ArtifactVersion,
     CapabilityGrant,
     ContextPack,
     Decision,
+    Discussion,
+    DiscussionRound,
     Event,
     EventType,
     Goal,
@@ -35,6 +42,8 @@ from charlotte.persistence.models import (
     ToolCall,
     Trigger,
     WorkflowAction,
+    WorkflowActionStatus,
+    WorkflowActionType,
     WorkSession,
 )
 from charlotte.workers.jobs import start_run
@@ -56,12 +65,50 @@ class RunCreateResponse(BaseModel):
     status: str
 
 
+class ArtifactRequestPayload(BaseModel):
+    artifact_key: str = Field(min_length=3, max_length=120)
+    force_retry_failed: bool = False
+
+
+class ReviewRequestPayload(BaseModel):
+    goal_id: str
+    review_kind: str = "cross_artifact_consistency_review"
+    artifact_key: str | None = None
+    force_retry: bool = False
+
+
+class DiscussionRequestPayload(BaseModel):
+    goal_id: str
+    objective: str = Field(min_length=8, max_length=800)
+    participants: list[str] = Field(default_factory=lambda: ["product_supervisor", "cto_supervisor", "review_supervisor", "project_director"])
+    budget_tokens: int | None = None
+    max_rounds: int = 4
+    source_refs: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ArbitrationRequestPayload(BaseModel):
+    goal_id: str
+    decision_question: str = Field(min_length=8, max_length=1200)
+    source_refs: list[dict[str, Any]] = Field(default_factory=list)
+    artifact_revision_requests: list[dict[str, Any]] = Field(default_factory=list)
+
+
 def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
 def model_to_dict(model: Any) -> dict[str, Any]:
-    return jsonable_encoder({column.name: getattr(model, column.name) for column in model.__table__.columns})
+    return jsonable_encoder(
+        {
+            attr.columns[0].name: getattr(model, attr.key)
+            for attr in sa_inspect(model.__class__).column_attrs
+        }
+    )
+
+
+def _internal_api_enabled() -> None:
+    if not get_settings().enable_internal_control_api:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal control API is disabled.")
 
 
 @router.post("", response_model=RunCreateResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -82,7 +129,7 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
         status=RunStatus.CREATED,
         global_goal=global_goal,
         config={
-            "phase": "03",
+            "phase": "05",
             "graph_mode": "bootstrap_observable" if is_bootstrap else "goal_control_plane",
         },
         budget_tokens=payload.budget_tokens,
@@ -139,6 +186,8 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
             selectinload(Run.workflow_actions),
             selectinload(Run.work_sessions),
             selectinload(Run.decisions),
+            selectinload(Run.artifacts).selectinload(Artifact.versions),
+            selectinload(Run.discussions).selectinload(Discussion.rounds),
             selectinload(Run.role_snapshots),
             selectinload(Run.tool_calls),
         )
@@ -158,6 +207,14 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
         "workflow_action_count": len(run.workflow_actions),
         "work_session_count": len(run.work_sessions),
         "decision_count": len(run.decisions),
+        "artifact_count": len(run.artifacts),
+        "artifact_version_count": sum(len(artifact.versions) for artifact in run.artifacts),
+        "discussion_count": len(run.discussions),
+        "review_count": sum(1 for agent_session in run.agent_sessions if agent_session.output_contract == "review_report"),
+        "arbitration_count": sum(1 for agent_session in run.agent_sessions if agent_session.output_contract == "arbitration_result"),
+        "artifact_revision_count": sum(
+            1 for artifact in run.artifacts for version in artifact.versions if getattr(version, "revised_from_version_id", None)
+        ),
         "role_snapshot_count": len(run.role_snapshots),
         "tool_call_count": len(run.tool_calls),
     }
@@ -238,6 +295,421 @@ def get_context_packs(run_id: str, session: Session = Depends(get_db_session)) -
 def get_model_calls(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
     calls = session.scalars(select(ModelCall).where(ModelCall.run_id == run_id).order_by(ModelCall.created_at.asc())).all()
     return {"model_calls": [model_to_dict(call) for call in calls]}
+
+
+@router.get("/{run_id}/reviews")
+def get_reviews(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    reviews = session.scalars(
+        select(AgentSession)
+        .where(AgentSession.run_id == run_id, AgentSession.output_contract == "review_report")
+        .options(
+            selectinload(AgentSession.agent),
+            selectinload(AgentSession.model_calls),
+            selectinload(AgentSession.reviewed_artifact),
+            selectinload(AgentSession.reviewed_artifact_version),
+        )
+        .order_by(AgentSession.created_at.asc())
+    ).all()
+    return {
+        "reviews": [
+            {
+                **model_to_dict(review),
+                "review_id": review.id,
+                "agent": model_to_dict(review.agent) if review.agent else None,
+                "model_call_ids": [call.id for call in review.model_calls],
+                "reviewed_artifact": model_to_dict(review.reviewed_artifact) if review.reviewed_artifact else None,
+                "reviewed_artifact_version": (
+                    model_to_dict(review.reviewed_artifact_version) if review.reviewed_artifact_version else None
+                ),
+            }
+            for review in reviews
+        ]
+    }
+
+
+@router.get("/{run_id}/reviews/{review_id}")
+def get_review_detail(run_id: str, review_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    review = session.scalar(
+        select(AgentSession)
+        .where(AgentSession.run_id == run_id, AgentSession.id == review_id, AgentSession.output_contract == "review_report")
+        .options(
+            selectinload(AgentSession.agent),
+            selectinload(AgentSession.model_calls),
+            selectinload(AgentSession.reviewed_artifact),
+            selectinload(AgentSession.reviewed_artifact_version),
+        )
+    )
+    if review is None:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return {
+        "review": {
+            **model_to_dict(review),
+            "agent": model_to_dict(review.agent) if review.agent else None,
+            "model_calls": [model_to_dict(call) for call in review.model_calls],
+            "reviewed_artifact": model_to_dict(review.reviewed_artifact) if review.reviewed_artifact else None,
+            "reviewed_artifact_version": (
+                model_to_dict(review.reviewed_artifact_version) if review.reviewed_artifact_version else None
+            ),
+        }
+    }
+
+
+@router.get("/{run_id}/discussions")
+def get_discussions(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    discussions = session.scalars(
+        select(Discussion)
+        .where(Discussion.run_id == run_id)
+        .options(selectinload(Discussion.rounds))
+        .order_by(Discussion.created_at.asc())
+    ).all()
+    return {
+        "discussions": [
+            {
+                **model_to_dict(discussion),
+                "round_count": len(discussion.rounds),
+            }
+            for discussion in discussions
+        ]
+    }
+
+
+@router.get("/{run_id}/discussions/{discussion_id}")
+def get_discussion_detail(run_id: str, discussion_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    discussion = session.scalar(
+        select(Discussion)
+        .where(Discussion.run_id == run_id, Discussion.id == discussion_id)
+        .options(selectinload(Discussion.rounds))
+    )
+    if discussion is None:
+        raise HTTPException(status_code=404, detail="Discussion not found")
+    return {
+        "discussion": model_to_dict(discussion),
+        "rounds": [model_to_dict(round_item) for round_item in discussion.rounds],
+    }
+
+
+@router.get("/{run_id}/discussions/{discussion_id}/rounds")
+def get_discussion_rounds(run_id: str, discussion_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    discussion = session.scalar(select(Discussion).where(Discussion.run_id == run_id, Discussion.id == discussion_id))
+    if discussion is None:
+        raise HTTPException(status_code=404, detail="Discussion not found")
+    rounds = session.scalars(
+        select(DiscussionRound)
+        .where(DiscussionRound.discussion_id == discussion_id)
+        .order_by(DiscussionRound.round_number.asc(), DiscussionRound.created_at.asc())
+    ).all()
+    return {"rounds": [model_to_dict(round_item) for round_item in rounds]}
+
+
+@router.get("/{run_id}/arbitrations")
+def get_arbitrations(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    arbitrations = session.scalars(
+        select(AgentSession)
+        .where(AgentSession.run_id == run_id, AgentSession.output_contract == "arbitration_result")
+        .options(selectinload(AgentSession.agent), selectinload(AgentSession.model_calls))
+        .order_by(AgentSession.created_at.asc())
+    ).all()
+    return {
+        "arbitrations": [
+            {
+                **model_to_dict(arbitration),
+                "arbitration_id": arbitration.id,
+                "agent": model_to_dict(arbitration.agent) if arbitration.agent else None,
+                "model_calls": [model_to_dict(call) for call in arbitration.model_calls],
+            }
+            for arbitration in arbitrations
+        ]
+    }
+
+
+@router.get("/{run_id}/artifact-revisions")
+def get_artifact_revisions(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    revisions = session.scalars(
+        select(ArtifactVersion)
+        .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
+        .where(Artifact.run_id == run_id, ArtifactVersion.revised_from_version_id.is_not(None))
+        .options(selectinload(ArtifactVersion.artifact), selectinload(ArtifactVersion.revised_from_version))
+        .order_by(ArtifactVersion.created_at.asc())
+    ).all()
+    return {
+        "artifact_revisions": [
+            {
+                **model_to_dict(revision),
+                "artifact": model_to_dict(revision.artifact),
+                "revised_from_version": (
+                    model_to_dict(revision.revised_from_version) if revision.revised_from_version else None
+                ),
+            }
+            for revision in revisions
+        ]
+    }
+
+
+@router.get("/{run_id}/artifacts")
+def get_artifacts(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    artifacts = session.scalars(
+        select(Artifact)
+        .where(Artifact.run_id == run_id)
+        .options(selectinload(Artifact.current_version), selectinload(Artifact.versions))
+        .order_by(Artifact.created_at.asc())
+    ).all()
+    return {
+        "artifacts": [
+            {
+                **model_to_dict(artifact),
+                "current_version": model_to_dict(artifact.current_version) if artifact.current_version is not None else None,
+                "version_count": len(artifact.versions),
+            }
+            for artifact in artifacts
+        ]
+    }
+
+
+@router.get("/{run_id}/artifacts/{artifact_id}")
+def get_artifact_detail(run_id: str, artifact_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    artifact = session.scalar(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.id == artifact_id)
+        .options(selectinload(Artifact.current_version), selectinload(Artifact.versions))
+    )
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    return {
+        "artifact": model_to_dict(artifact),
+        "current_version": model_to_dict(artifact.current_version) if artifact.current_version is not None else None,
+        "versions": [model_to_dict(version) for version in artifact.versions],
+    }
+
+
+@router.get("/{run_id}/artifacts/{artifact_id}/versions")
+def get_artifact_versions(run_id: str, artifact_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    artifact = session.scalar(select(Artifact).where(Artifact.run_id == run_id, Artifact.id == artifact_id))
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    versions = session.scalars(
+        select(ArtifactVersion)
+        .where(ArtifactVersion.artifact_id == artifact_id)
+        .order_by(ArtifactVersion.version_number.asc(), ArtifactVersion.created_at.asc())
+    ).all()
+    return {"versions": [model_to_dict(version) for version in versions]}
+
+
+@router.get("/{run_id}/artifacts/{artifact_id}/versions/{version_id}")
+def get_artifact_version_detail(
+    run_id: str,
+    artifact_id: str,
+    version_id: str,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    version = session.scalar(
+        select(ArtifactVersion)
+        .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
+        .where(Artifact.run_id == run_id, Artifact.id == artifact_id, ArtifactVersion.id == version_id)
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="Artifact version not found")
+    return {"version": model_to_dict(version)}
+
+
+@router.post("/{run_id}/artifacts/request", status_code=status.HTTP_202_ACCEPTED)
+def request_artifact_generation(
+    run_id: str,
+    payload: ArtifactRequestPayload,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    try:
+        spec = artifact_spec_by_key(payload.artifact_key)
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    goal = next(
+        (
+            goal_item
+            for goal_item in session.scalars(select(Goal).where(Goal.run_id == run_id).order_by(Goal.created_at.asc())).all()
+            if isinstance(goal_item.validation_criteria.get("phase04_artifact"), dict)
+            and goal_item.validation_criteria["phase04_artifact"].get("artifact_key") == payload.artifact_key
+        ),
+        None,
+    )
+    if goal is None:
+        raise HTTPException(status_code=409, detail="Artifact goal is not available yet for this run")
+    action = WorkflowAction(
+        run_id=run_id,
+        trigger_id=None,
+        dedupe_key=f"manual-artifact-request:{payload.artifact_key}:{uuid4()}",
+        action_type=WorkflowActionType.ARTIFACT_GENERATION,
+        requested_by="api.post_runs_artifact_request",
+        assigned_to=spec.owner_role,
+        status=WorkflowActionStatus.PENDING,
+        reason=f"Manual artifact generation request for {payload.artifact_key}.",
+        input_payload={
+            "source_type": "goal",
+            "source_id": goal.id,
+            "artifact_key": payload.artifact_key,
+            "force_retry_failed": payload.force_retry_failed,
+            "manual_request": True,
+        },
+    )
+    session.add(action)
+    session.flush()
+    EventStore(session).append_event(
+        run_id=run_id,
+        source_type="workflow_action",
+        source_id=action.id,
+        event_type=EventType.WORKFLOW_ACTION_CREATED,
+        summary=action.reason,
+        payload={
+            "workflow_action_id": action.id,
+            "action_type": action.action_type.value,
+            "dedupe_key": action.dedupe_key,
+            "manual_request": True,
+        },
+    )
+    session.commit()
+    return {"workflow_action": model_to_dict(action)}
+
+
+@router.post("/{run_id}/reviews/request", status_code=status.HTTP_202_ACCEPTED)
+def request_review(
+    run_id: str,
+    payload: ReviewRequestPayload,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    goal = session.get(Goal, payload.goal_id)
+    if goal is None or goal.run_id != run_id:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    action = WorkflowAction(
+        run_id=run_id,
+        trigger_id=None,
+        dedupe_key=f"manual-review-request:{payload.goal_id}:{uuid4()}",
+        action_type=WorkflowActionType.REVIEW_TASK,
+        requested_by="api.post_runs_review_request",
+        assigned_to="review_supervisor",
+        status=WorkflowActionStatus.PENDING,
+        reason=f"Manual review request for goal {goal.title}.",
+        input_payload={
+            "source_type": "goal",
+            "source_id": payload.goal_id,
+            "goal_id": payload.goal_id,
+            "review_kind": payload.review_kind,
+            "artifact_key": payload.artifact_key,
+            "force_retry": payload.force_retry,
+            "manual_request": True,
+        },
+    )
+    session.add(action)
+    session.flush()
+    EventStore(session).append_event(
+        run_id=run_id,
+        source_type="workflow_action",
+        source_id=action.id,
+        event_type=EventType.WORKFLOW_ACTION_CREATED,
+        summary=action.reason,
+        payload={"workflow_action_id": action.id, "action_type": action.action_type.value, "dedupe_key": action.dedupe_key},
+    )
+    session.commit()
+    return {"workflow_action": model_to_dict(action)}
+
+
+@router.post("/{run_id}/discussions/request", status_code=status.HTTP_202_ACCEPTED)
+def request_discussion(
+    run_id: str,
+    payload: DiscussionRequestPayload,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    goal = session.get(Goal, payload.goal_id)
+    if goal is None or goal.run_id != run_id:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    action = WorkflowAction(
+        run_id=run_id,
+        trigger_id=None,
+        dedupe_key=f"manual-discussion-request:{payload.goal_id}:{uuid4()}",
+        action_type=WorkflowActionType.CROSS_TEAM_DISCUSSION,
+        requested_by="api.post_runs_discussion_request",
+        assigned_to="project_director",
+        status=WorkflowActionStatus.PENDING,
+        reason=f"Manual cross-team discussion request for goal {goal.title}.",
+        input_payload={
+            "source_type": "goal",
+            "source_id": payload.goal_id,
+            "goal_id": payload.goal_id,
+            "objective": payload.objective,
+            "participants": payload.participants,
+            "budget_tokens": payload.budget_tokens,
+            "max_rounds": payload.max_rounds,
+            "source_refs": payload.source_refs,
+            "manual_request": True,
+        },
+    )
+    session.add(action)
+    session.flush()
+    EventStore(session).append_event(
+        run_id=run_id,
+        source_type="workflow_action",
+        source_id=action.id,
+        event_type=EventType.WORKFLOW_ACTION_CREATED,
+        summary=action.reason,
+        payload={"workflow_action_id": action.id, "action_type": action.action_type.value, "dedupe_key": action.dedupe_key},
+    )
+    session.commit()
+    return {"workflow_action": model_to_dict(action)}
+
+
+@router.post("/{run_id}/arbitrations/request", status_code=status.HTTP_202_ACCEPTED)
+def request_arbitration(
+    run_id: str,
+    payload: ArbitrationRequestPayload,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    goal = session.get(Goal, payload.goal_id)
+    if goal is None or goal.run_id != run_id:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    action = WorkflowAction(
+        run_id=run_id,
+        trigger_id=None,
+        dedupe_key=f"manual-arbitration-request:{payload.goal_id}:{uuid4()}",
+        action_type=WorkflowActionType.DECISION_ARBITRATION,
+        requested_by="api.post_runs_arbitration_request",
+        assigned_to="project_director",
+        status=WorkflowActionStatus.PENDING,
+        reason=f"Manual arbitration request for goal {goal.title}.",
+        input_payload={
+            "source_type": "goal",
+            "source_id": payload.goal_id,
+            "goal_id": payload.goal_id,
+            "decision_question": payload.decision_question,
+            "source_refs": payload.source_refs,
+            "artifact_revision_requests": payload.artifact_revision_requests,
+            "manual_request": True,
+        },
+    )
+    session.add(action)
+    session.flush()
+    EventStore(session).append_event(
+        run_id=run_id,
+        source_type="workflow_action",
+        source_id=action.id,
+        event_type=EventType.WORKFLOW_ACTION_CREATED,
+        summary=action.reason,
+        payload={"workflow_action_id": action.id, "action_type": action.action_type.value, "dedupe_key": action.dedupe_key},
+    )
+    session.commit()
+    return {"workflow_action": model_to_dict(action)}
 
 
 @router.get("/{run_id}/work-sessions/{work_session_id}")

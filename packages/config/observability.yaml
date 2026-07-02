@@ -42,6 +42,36 @@ event_types:
   - supervisor_rollup_created
   - review_report_created
   - role_snapshot_created
+  - artifact_generation_requested
+  - artifact_generation_started
+  - artifact_created
+  - artifact_version_created
+  - artifact_generation_skipped
+  - artifact_generation_failed
+  - artifact_validated
+  - artifact_validation_failed
+  - artifact_review_requested
+  - artifact_review_completed
+  - review_requested
+  - review_started
+  - review_skipped
+  - quality_signal_recorded
+  - contradiction_detected
+  - discussion_requested
+  - discussion_started
+  - discussion_round_started
+  - discussion_round_completed
+  - discussion_completed
+  - decision_arbitration_requested
+  - decision_arbitration_started
+  - decision_arbitration_completed
+  - decision_validated
+  - decision_rejected
+  - decision_superseded
+  - artifact_revision_requested
+  - artifact_revision_started
+  - artifact_revision_completed
+  - artifact_revision_skipped
   - tool_called
   - control_loop_completed
   - control_loop_paused

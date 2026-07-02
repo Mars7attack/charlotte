@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlotte.agents.registry import AgentRegistry
+from charlotte.artifacts.planner import ArtifactGoalPlanner
 from charlotte.agents.project_director import (
     PROJECT_DIRECTOR_SLUG,
     ProjectDirectorAgent,
@@ -45,6 +47,8 @@ from charlotte.persistence.models import (
     SandboxSessionStatus,
     SecondBrainUpdate,
     SecondBrainUpdateStatus,
+    WorkflowActionStatus,
+    WorkSessionStatus,
 )
 from charlotte.persistence.repositories import DecisionRepository, GoalRepository, RoleSnapshotRepository
 from charlotte.sandbox.manager import SandboxManager
@@ -108,6 +112,7 @@ class BaseRunNodes:
             model_router=self.model_router,
             context_broker=self.context_broker,
         )
+        self.artifact_goal_planner = ArtifactGoalPlanner(session=session, goal_engine=self.goal_engine)
         self.role_snapshot_repository = RoleSnapshotRepository(session)
         self.decision_repository = DecisionRepository(session)
         self.domain_sessions = DomainSessionService(
@@ -118,6 +123,16 @@ class BaseRunNodes:
             model_router=self.model_router,
             context_builder=self.context_broker.builder,
         )
+
+    @staticmethod
+    def _model_call_cost(call) -> Decimal:
+        raw_cost = call.params.get("response_cost") if isinstance(call.params, dict) else None
+        if raw_cost is not None:
+            try:
+                return Decimal(str(raw_cost))
+            except (InvalidOperation, TypeError, ValueError):
+                pass
+        return Decimal(str(call.cost_estimate or 0))
 
     def load_run_common(self, state: RunGraphState, *, graph_name: str) -> RunGraphState:
         run = self._require_run(state["run_id"])
@@ -443,6 +458,7 @@ class BaseRunNodes:
         self.session.refresh(run)
         tokens_in = sum(call.input_tokens or 0 for call in run.model_calls)
         tokens_out = sum(call.output_tokens or 0 for call in run.model_calls)
+        total_cost = sum((self._model_call_cost(call) for call in run.model_calls), start=Decimal("0"))
         latency_total = sum(call.latency_ms or 0 for call in run.model_calls) or None
         invalid_outputs = [
             agent_session
@@ -459,6 +475,7 @@ class BaseRunNodes:
                     "sessions": 0,
                     "tokens_in": 0,
                     "tokens_out": 0,
+                    "cost_estimate": 0.0,
                     "invalid_outputs": 0,
                     "repair_attempts": 0,
                 },
@@ -476,12 +493,14 @@ class BaseRunNodes:
                     "sessions": 0,
                     "tokens_in": 0,
                     "tokens_out": 0,
+                    "cost_estimate": 0.0,
                     "invalid_outputs": 0,
                     "repair_attempts": 0,
                 },
             )
             entry["tokens_in"] += call.input_tokens or 0
             entry["tokens_out"] += call.output_tokens or 0
+            entry["cost_estimate"] += float(self._model_call_cost(call))
 
         decisions_by_role: dict[str, int] = {}
         for decision in run.decisions:
@@ -493,18 +512,34 @@ class BaseRunNodes:
             role = work_session.owner_agent.role if work_session.owner_agent is not None else "unknown"
             rollups_by_role[role] = rollups_by_role.get(role, 0) + (1 if work_session.rollup_report else 0)
 
+        review_sessions = [session for session in run.agent_sessions if session.output_contract == "review_report"]
+        arbitration_sessions = [session for session in run.agent_sessions if session.output_contract == "arbitration_result"]
+        artifact_revisions = [
+            version
+            for artifact in run.artifacts
+            for version in artifact.versions
+            if getattr(version, "revised_from_version_id", None)
+        ]
+
         snapshot = MetricsSnapshot(
             run_id=run.id,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
+            cost_estimate=total_cost or None,
             latency_ms=latency_total,
             payload={
+                "total_cost_estimate": float(total_cost or 0),
                 "model_calls": len(run.model_calls),
                 "agent_sessions": len(run.agent_sessions),
                 "sandbox_sessions": len(run.sandbox_sessions),
                 "knowledge_atoms": len(run.knowledge_atoms),
                 "invalid_outputs": len(invalid_outputs),
                 "repair_attempts": repair_attempts,
+                "reviews": len(review_sessions),
+                "discussions": len(run.discussions),
+                "discussion_rounds": sum(len(discussion.rounds) for discussion in run.discussions),
+                "arbitrations": len(arbitration_sessions),
+                "artifact_revisions": len(artifact_revisions),
                 "per_agent": per_agent,
                 "decisions_by_role": decisions_by_role,
                 "rollups_by_role": rollups_by_role,
@@ -524,7 +559,13 @@ class BaseRunNodes:
             source_id=snapshot.id,
             event_type=EventType.METRICS_SNAPSHOT_CREATED,
             summary="Run metrics snapshot persisted.",
-            payload={"tokens_in": tokens_in, "tokens_out": tokens_out, "latency_ms": latency_total, **extra_payload},
+            payload={
+                "tokens_in": tokens_in,
+                "tokens_out": tokens_out,
+                "cost_estimate": float(total_cost or 0),
+                "latency_ms": latency_total,
+                **extra_payload,
+            },
         )
         self.session.commit()
         return snapshot
@@ -838,12 +879,21 @@ class GoalControlPlaneNodes(BaseRunNodes):
         return {**state, "child_goal_ids": child_goal_ids}
 
     def evaluate_goals(self, state: RunGraphState) -> RunGraphState:
+        parent_goal = self._require_goal(state["goal_id"])
+        planning = self.artifact_goal_planner.ensure_goals(run_id=state["run_id"], parent_goal=parent_goal)
         transitions = self.goal_engine.evaluate_run_goals(
             state["run_id"],
             changed_by="graph.evaluate_goals",
         )
         self.session.commit()
-        return {**state, "events_written": [*(state.get("events_written") or []), f"goal_transitions:{len(transitions)}"]}
+        return {
+            **state,
+            "events_written": [
+                *(state.get("events_written") or []),
+                f"artifact_goals:{len(planning.created_goal_ids)}",
+                f"goal_transitions:{len(transitions)}",
+            ],
+        }
 
     def derive_triggers(self, state: RunGraphState) -> RunGraphState:
         result = self.trigger_engine.derive_for_run(state["run_id"])
@@ -861,18 +911,59 @@ class GoalControlPlaneNodes(BaseRunNodes):
     def dispatch_next_action(self, state: RunGraphState) -> RunGraphState:
         max_iterations = int(self.settings.autonomy_config.get("control_plane", {}).get("max_iterations", 4))
         dispatched_ids: list[str] = []
+        parent_goal = self.goal_repository.get_global_goal(state["run_id"])
+        if parent_goal is not None:
+            self.artifact_goal_planner.ensure_goals(run_id=state["run_id"], parent_goal=parent_goal)
+        self.goal_engine.evaluate_run_goals(state["run_id"], changed_by="graph.dispatch_next_action.preflight")
+        self.trigger_engine.derive_for_run(state["run_id"])
+        self.run_coordinator.coordinate_run(state["run_id"])
+        self.session.commit()
         for _ in range(max_iterations):
             action = self.action_dispatcher.dispatch_next(state["run_id"])
             if action is None:
                 break
             dispatched_ids.append(action.id)
             self.session.commit()
+            parent_goal = self.goal_repository.get_global_goal(state["run_id"])
+            if parent_goal is not None:
+                self.artifact_goal_planner.ensure_goals(run_id=state["run_id"], parent_goal=parent_goal)
+            self.goal_engine.evaluate_run_goals(state["run_id"], changed_by="graph.dispatch_next_action")
             self.trigger_engine.derive_for_run(state["run_id"])
             self.run_coordinator.coordinate_run(state["run_id"])
             self.session.commit()
 
+        parent_goal = self.goal_repository.get_global_goal(state["run_id"])
+        if parent_goal is not None:
+            self.artifact_goal_planner.ensure_goals(run_id=state["run_id"], parent_goal=parent_goal)
+        self.goal_engine.evaluate_run_goals(state["run_id"], changed_by="graph.dispatch_next_action.postflight")
+        self.trigger_engine.derive_for_run(state["run_id"])
+        self.run_coordinator.coordinate_run(state["run_id"])
+        self.session.commit()
+
         pending_action = self.run_coordinator.workflow_action_repository.first_pending(state["run_id"])
-        reason = "iteration_limit_reached" if pending_action is not None else "actions_drained"
+        has_failed_actions = any(
+            action_item.status == WorkflowActionStatus.FAILED
+            for action_item in self.run_coordinator.workflow_action_repository.list_by_run(state["run_id"])
+        )
+        has_open_work_sessions = any(
+            work_session.status in {WorkSessionStatus.CREATED, WorkSessionStatus.RUNNING}
+            for work_session in self.action_dispatcher.work_session_repository.list_by_run(state["run_id"])
+        )
+        has_nonterminal_required_goals = any(
+            goal.priority == GoalPriority.REQUIRED
+            and goal.status not in {GoalStatus.VALIDATED, GoalStatus.REJECTED, GoalStatus.SUPERSEDED, GoalStatus.CANCELLED}
+            for goal in self.goal_repository.list_by_run(state["run_id"])
+        )
+        if pending_action is not None:
+            reason = "iteration_limit_reached"
+        elif has_failed_actions:
+            reason = "failed_actions_present"
+        elif has_open_work_sessions:
+            reason = "open_work_sessions_present"
+        elif has_nonterminal_required_goals:
+            reason = "nonterminal_required_goals_present"
+        else:
+            reason = "actions_drained"
         return {
             **state,
             "workflow_action_ids": dispatched_ids or state.get("workflow_action_ids", []),
@@ -966,6 +1057,11 @@ class GoalControlPlaneNodes(BaseRunNodes):
                 "triggers": len(run.triggers),
                 "work_sessions": len(run.work_sessions),
                 "decisions": len(run.decisions),
+                "artifacts": len(run.artifacts),
+                "artifact_versions": sum(len(artifact.versions) for artifact in run.artifacts),
+                "artifact_generations_skipped": sum(
+                    1 for event in run.events if event.event_type == EventType.ARTIFACT_GENERATION_SKIPPED
+                ),
                 "tool_calls": len(run.tool_calls),
             },
         )
@@ -978,7 +1074,12 @@ class GoalControlPlaneNodes(BaseRunNodes):
 
         event_type = (
             EventType.CONTROL_LOOP_PAUSED
-            if state.get("control_loop_reason") == "iteration_limit_reached"
+            if state.get("control_loop_reason") in {
+                "iteration_limit_reached",
+                "failed_actions_present",
+                "open_work_sessions_present",
+                "nonterminal_required_goals_present",
+            }
             else EventType.CONTROL_LOOP_COMPLETED
         )
         if event_type == EventType.CONTROL_LOOP_PAUSED:

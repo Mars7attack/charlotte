@@ -88,6 +88,36 @@ enum EventType {
   SUPERVISOR_ROLLUP_CREATED   @map("supervisor_rollup_created")
   REVIEW_REPORT_CREATED       @map("review_report_created")
   ROLE_SNAPSHOT_CREATED       @map("role_snapshot_created")
+  ARTIFACT_GENERATION_REQUESTED @map("artifact_generation_requested")
+  ARTIFACT_GENERATION_STARTED @map("artifact_generation_started")
+  ARTIFACT_CREATED            @map("artifact_created")
+  ARTIFACT_VERSION_CREATED    @map("artifact_version_created")
+  ARTIFACT_GENERATION_SKIPPED @map("artifact_generation_skipped")
+  ARTIFACT_GENERATION_FAILED  @map("artifact_generation_failed")
+  ARTIFACT_VALIDATED          @map("artifact_validated")
+  ARTIFACT_VALIDATION_FAILED  @map("artifact_validation_failed")
+  ARTIFACT_REVIEW_REQUESTED   @map("artifact_review_requested")
+  ARTIFACT_REVIEW_COMPLETED   @map("artifact_review_completed")
+  REVIEW_REQUESTED            @map("review_requested")
+  REVIEW_STARTED              @map("review_started")
+  REVIEW_SKIPPED              @map("review_skipped")
+  QUALITY_SIGNAL_RECORDED     @map("quality_signal_recorded")
+  CONTRADICTION_DETECTED      @map("contradiction_detected")
+  DISCUSSION_REQUESTED        @map("discussion_requested")
+  DISCUSSION_STARTED          @map("discussion_started")
+  DISCUSSION_ROUND_STARTED    @map("discussion_round_started")
+  DISCUSSION_ROUND_COMPLETED  @map("discussion_round_completed")
+  DISCUSSION_COMPLETED        @map("discussion_completed")
+  DECISION_ARBITRATION_REQUESTED @map("decision_arbitration_requested")
+  DECISION_ARBITRATION_STARTED   @map("decision_arbitration_started")
+  DECISION_ARBITRATION_COMPLETED @map("decision_arbitration_completed")
+  DECISION_VALIDATED          @map("decision_validated")
+  DECISION_REJECTED           @map("decision_rejected")
+  DECISION_SUPERSEDED         @map("decision_superseded")
+  ARTIFACT_REVISION_REQUESTED @map("artifact_revision_requested")
+  ARTIFACT_REVISION_STARTED   @map("artifact_revision_started")
+  ARTIFACT_REVISION_COMPLETED @map("artifact_revision_completed")
+  ARTIFACT_REVISION_SKIPPED   @map("artifact_revision_skipped")
   TOOL_CALLED                 @map("tool_called")
   CONTROL_LOOP_COMPLETED      @map("control_loop_completed")
   CONTROL_LOOP_PAUSED         @map("control_loop_paused")
@@ -100,6 +130,11 @@ enum ContextPackType {
   TASK              @map("task")
   CONTINUATION      @map("continuation")
   SUPERVISOR_REVIEW @map("supervisor_review")
+  ARTIFACT_GENERATION @map("artifact_generation")
+  ARTIFACT_REVIEW   @map("artifact_review")
+  DISCUSSION        @map("discussion")
+  ARBITRATION       @map("arbitration")
+  ARTIFACT_REVISION @map("artifact_revision")
   MEMORY            @map("memory")
 }
 
@@ -153,6 +188,10 @@ enum TriggerType {
   GOAL_READY_FOR_REVIEW        @map("goal_ready_for_review")
   GOAL_NEEDS_ARBITRATION       @map("goal_needs_arbitration")
   DECISION_PROPOSED            @map("decision_proposed")
+  CONTRADICTION_DETECTED       @map("contradiction_detected")
+  QUALITY_SCORE_BELOW_THRESHOLD @map("quality_score_below_threshold")
+  DECISION_NEEDS_ARBITRATION   @map("decision_needs_arbitration")
+  ARTIFACT_NEEDS_REVISION      @map("artifact_needs_revision")
   ALL_REQUIRED_GOALS_VALIDATED @map("all_required_goals_validated")
 }
 
@@ -165,8 +204,10 @@ enum TriggerStatus {
 
 enum WorkflowActionType {
   WORK_SESSION          @map("work_session")
+  ARTIFACT_GENERATION   @map("artifact_generation")
   REVIEW_TASK           @map("review_task")
   DECISION_ARBITRATION  @map("decision_arbitration")
+  ARTIFACT_REVISION     @map("artifact_revision")
   RUN_FINALIZATION      @map("run_finalization")
   SUBAGENT_TASK         @map("subagent_task")
   CROSS_TEAM_DISCUSSION @map("cross_team_discussion")
@@ -184,6 +225,28 @@ enum WorkflowActionStatus {
   FAILED    @map("failed")
   CANCELLED @map("cancelled")
   SKIPPED   @map("skipped")
+}
+
+enum ArtifactType {
+  PROJECT_BRIEF                 @map("project_brief")
+  PRODUCT_SCOPE_MVP             @map("product_scope_mvp")
+  TECHNICAL_ARCHITECTURE_BRIEF  @map("technical_architecture_brief")
+  TEST_STRATEGY_DRAFT           @map("test_strategy_draft")
+  DECISION_LOG                  @map("decision_log")
+}
+
+enum ArtifactStatus {
+  DRAFT          @map("draft")
+  NEEDS_REVIEW   @map("needs_review")
+  REVIEWED       @map("reviewed")
+  NEEDS_REVISION @map("needs_revision")
+  SUPERSEDED     @map("superseded")
+  FAILED         @map("failed")
+}
+
+enum ArtifactContentFormat {
+  MARKDOWN @map("markdown")
+  JSON     @map("json")
 }
 
 enum WorkSessionStatus {
@@ -264,9 +327,11 @@ model Run {
   workflowActions    WorkflowAction[]
   workSessions       WorkSession[]
   decisions          Decision[]
+  artifacts          Artifact[]
   roleSnapshots      RoleSnapshot[]
   toolCalls          ToolCall[]
   graphCheckpoints   GraphCheckpoint[]
+  discussions        Discussion[]
 
   @@map("runs")
 }
@@ -286,6 +351,8 @@ model Agent {
   atoms              KnowledgeAtom[] @relation("KnowledgeAtomAuthor")
   ownedWorkSessions  WorkSession[]   @relation("WorkSessionOwner")
   ownedDecisions     Decision[]      @relation("DecisionOwner")
+  ownedArtifacts     Artifact[]      @relation("ArtifactOwner")
+  createdArtifactVersions ArtifactVersion[] @relation("ArtifactVersionAuthor")
 
   @@map("agents")
 }
@@ -295,12 +362,19 @@ model AgentSession {
   runId            String             @map("run_id") @db.Uuid
   agentId          String             @map("agent_id") @db.Uuid
   workSessionId    String?            @map("work_session_id") @db.Uuid
+  workflowActionId String?            @map("workflow_action_id") @db.Uuid
   contextPackId    String?            @map("context_pack_id") @db.Uuid
   status           AgentSessionStatus
   startedAt        DateTime?          @map("started_at")
   completedAt      DateTime?          @map("completed_at")
   summary          String?
   outputContract   String?            @map("output_contract")
+  reviewKind       String?            @map("review_kind")
+  qualitySignal    String?            @map("quality_signal")
+  reviewedArtifactId String?          @map("reviewed_artifact_id") @db.Uuid
+  reviewedArtifactVersionId String?   @map("reviewed_artifact_version_id") @db.Uuid
+  sourceHash       String?            @map("source_hash")
+  dedupeKey        String?            @map("dedupe_key")
   outputPayload    Json?              @map("output_payload")
   validationStatus ValidationStatus?  @map("validation_status")
   validationErrors Json?              @map("validation_errors")
@@ -310,17 +384,25 @@ model AgentSession {
   run              Run                @relation(fields: [runId], references: [id], onDelete: Cascade)
   agent            Agent              @relation(fields: [agentId], references: [id])
   workSession      WorkSession?       @relation(fields: [workSessionId], references: [id], onDelete: SetNull)
+  workflowAction   WorkflowAction?    @relation("WorkflowActionAgentSessions", fields: [workflowActionId], references: [id], onDelete: SetNull)
   contextPack      ContextPack?       @relation(fields: [contextPackId], references: [id], onDelete: SetNull)
   modelCalls       ModelCall[]
   sandboxes        SandboxSession[]
   grants           CapabilityGrant[]
   toolCalls        ToolCall[]
   proposedDecisions Decision[]        @relation("DecisionSourceAgentSession")
+  arbitratedDecisions Decision[]      @relation("DecisionArbitrationSourceAgentSession")
+  reviewedArtifact Artifact?          @relation("ArtifactReviewSessions", fields: [reviewedArtifactId], references: [id], onDelete: SetNull)
+  reviewedArtifactVersion ArtifactVersion? @relation("ArtifactVersionReviewSessions", fields: [reviewedArtifactVersionId], references: [id], onDelete: SetNull)
+  sourceArtifactVersions ArtifactVersion[] @relation("ArtifactVersionSourceAgentSession")
 
   @@index([runId, agentId, createdAt])
   @@index([workSessionId])
+  @@index([workflowActionId])
   @@index([outputContract])
   @@index([validationStatus])
+  @@index([reviewKind, qualitySignal])
+  @@index([dedupeKey])
   @@map("agent_sessions")
 }
 
@@ -348,6 +430,8 @@ model Goal {
   contextPacks       ContextPack[]
   workSessions       WorkSession[]
   decisions          Decision[]
+  artifacts          Artifact[]
+  discussions        Discussion[]
 
   @@index([runId, status, createdAt])
   @@index([parentGoalId])
@@ -400,6 +484,7 @@ model ContextPack {
   goal          Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
   inputToWorkSessions WorkSession[] @relation("WorkSessionInputContextPack")
   agentSessions AgentSession[]
+  sourceArtifactVersions ArtifactVersion[] @relation("ArtifactVersionSourceContextPack")
 
   @@index([runId, createdAt])
   @@map("context_packs")
@@ -421,6 +506,7 @@ model ModelCall {
   createdAt      DateTime        @default(now()) @map("created_at")
   run            Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
   agentSession   AgentSession    @relation(fields: [agentSessionId], references: [id], onDelete: Cascade)
+  sourceArtifactVersions ArtifactVersion[] @relation("ArtifactVersionSourceModelCall")
 
   @@index([runId, createdAt])
   @@map("model_calls")
@@ -542,6 +628,7 @@ model Trigger {
   run           Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
   sourceEvent   Event?         @relation("TriggerSourceEvent", fields: [sourceEventId], references: [id], onDelete: SetNull)
   actions       WorkflowAction[]
+  discussions   Discussion[]
 
   @@unique([runId, triggerType, sourceType, sourceId, dedupeKey])
   @@index([runId, status, createdAt])
@@ -565,9 +652,13 @@ model WorkflowAction {
   createdAt    DateTime             @default(now()) @map("created_at")
   run          Run                  @relation(fields: [runId], references: [id], onDelete: Cascade)
   trigger      Trigger?             @relation(fields: [triggerId], references: [id], onDelete: SetNull)
+  agentSessions AgentSession[]      @relation("WorkflowActionAgentSessions")
+  artifacts    Artifact[]
   workSessions WorkSession[]
   decisions    Decision[]
   toolCalls    ToolCall[]
+  sourceArtifactVersions ArtifactVersion[] @relation("ArtifactVersionSourceWorkflowAction")
+  discussions  Discussion[]
 
   @@unique([triggerId, actionType, dedupeKey])
   @@index([runId, status, createdAt])
@@ -597,6 +688,7 @@ model WorkSession {
   inputContextPack   ContextPack?      @relation("WorkSessionInputContextPack", fields: [inputContextPackId], references: [id], onDelete: SetNull)
   agentSessions      AgentSession[]
   proposedDecisions  Decision[]        @relation("DecisionSourceWorkSession")
+  sourceArtifactVersions ArtifactVersion[] @relation("ArtifactVersionSourceWorkSession")
 
   @@unique([workflowActionId, sessionType])
   @@index([runId, status, createdAt])
@@ -611,6 +703,8 @@ model Decision {
   goalId                String?         @map("goal_id") @db.Uuid
   sourceAgentSessionId  String?         @map("source_agent_session_id") @db.Uuid
   sourceWorkSessionId   String?         @map("source_work_session_id") @db.Uuid
+  sourceArbitrationAgentSessionId String? @map("source_arbitration_agent_session_id") @db.Uuid
+  sourceDiscussionId    String?         @map("source_discussion_id") @db.Uuid
   title                 String
   description           String
   status                DecisionStatus
@@ -619,6 +713,7 @@ model Decision {
   rationale             String
   alternativesConsidered Json           @map("alternatives_considered")
   payload               Json
+  arbitrationPayload    Json?           @map("arbitration_payload")
   supersedesDecisionId  String?         @map("supersedes_decision_id") @db.Uuid
   createdAt             DateTime        @default(now()) @map("created_at")
   validatedAt           DateTime?       @map("validated_at")
@@ -627,6 +722,8 @@ model Decision {
   goal                  Goal?           @relation(fields: [goalId], references: [id], onDelete: SetNull)
   sourceAgentSession    AgentSession?   @relation("DecisionSourceAgentSession", fields: [sourceAgentSessionId], references: [id], onDelete: SetNull)
   sourceWorkSession     WorkSession?    @relation("DecisionSourceWorkSession", fields: [sourceWorkSessionId], references: [id], onDelete: SetNull)
+  sourceArbitrationAgentSession AgentSession? @relation("DecisionArbitrationSourceAgentSession", fields: [sourceArbitrationAgentSessionId], references: [id], onDelete: SetNull)
+  sourceDiscussion      Discussion?     @relation(fields: [sourceDiscussionId], references: [id], onDelete: SetNull)
   ownerAgent            Agent           @relation("DecisionOwner", fields: [ownerAgentId], references: [id])
   supersedesDecision    Decision?       @relation("DecisionSupersession", fields: [supersedesDecisionId], references: [id], onDelete: SetNull)
   supersededBy          Decision[]      @relation("DecisionSupersession")
@@ -634,6 +731,8 @@ model Decision {
   @@index([runId, status, createdAt])
   @@index([sourceAgentSessionId])
   @@index([sourceWorkSessionId])
+  @@index([sourceArbitrationAgentSessionId])
+  @@index([sourceDiscussionId])
   @@map("decisions")
 }
 
@@ -651,6 +750,139 @@ model RoleSnapshot {
 
   @@index([runId, role, createdAt])
   @@map("role_snapshots")
+}
+
+model Artifact {
+  id               String          @id @default(uuid()) @db.Uuid
+  runId            String          @map("run_id") @db.Uuid
+  goalId           String?         @map("goal_id") @db.Uuid
+  workflowActionId String?         @map("workflow_action_id") @db.Uuid
+  name             String
+  artifactKey      String          @map("artifact_key")
+  artifactType     ArtifactType    @map("artifact_type")
+  status           ArtifactStatus
+  ownerAgentId     String?         @map("owner_agent_id") @db.Uuid
+  currentVersionId String?         @map("current_version_id") @db.Uuid
+  metadata         Json
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  run              Run             @relation(fields: [runId], references: [id], onDelete: Cascade)
+  goal             Goal?           @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  workflowAction   WorkflowAction? @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  ownerAgent       Agent?          @relation("ArtifactOwner", fields: [ownerAgentId], references: [id], onDelete: SetNull)
+  currentVersion   ArtifactVersion? @relation("ArtifactCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  reviewSessions   AgentSession[]  @relation("ArtifactReviewSessions")
+  versions         ArtifactVersion[] @relation("ArtifactVersions")
+
+  @@unique([runId, artifactKey])
+  @@index([runId, artifactType, status, createdAt])
+  @@index([runId, goalId])
+  @@index([currentVersionId])
+  @@map("artifacts")
+}
+
+model ArtifactVersion {
+  id                     String                @id @default(uuid()) @db.Uuid
+  artifactId             String                @map("artifact_id") @db.Uuid
+  versionNumber          Int                   @map("version_number")
+  title                  String
+  content                String
+  contentFormat          ArtifactContentFormat @map("content_format")
+  contentHash            String                @map("content_hash")
+  dedupeKey              String                @map("dedupe_key")
+  sourceHash             String                @map("source_hash")
+  contractVersion        String                @map("contract_version")
+  summary                String
+  sourceRefs             Json                  @map("source_refs")
+  structuredPayload      Json?                 @map("structured_payload")
+  validationPayload      Json?                 @map("validation_payload")
+  validationStatus       ValidationStatus?     @map("validation_status")
+  validationErrors       Json?                 @map("validation_errors")
+  createdByAgentId       String?               @map("created_by_agent_id") @db.Uuid
+  sourceWorkflowActionId String?               @map("source_workflow_action_id") @db.Uuid
+  sourceWorkSessionId    String?               @map("source_work_session_id") @db.Uuid
+  sourceAgentSessionId   String?               @map("source_agent_session_id") @db.Uuid
+  sourceContextPackId    String?               @map("source_context_pack_id") @db.Uuid
+  sourceModelCallId      String?               @map("source_model_call_id") @db.Uuid
+  revisedFromVersionId   String?               @map("revised_from_version_id") @db.Uuid
+  revisionRequest        Json?                 @map("revision_request")
+  revisionReason         String?               @map("revision_reason")
+  createdAt              DateTime              @default(now()) @map("created_at")
+  artifact               Artifact              @relation("ArtifactVersions", fields: [artifactId], references: [id], onDelete: Cascade)
+  currentForArtifacts    Artifact[]            @relation("ArtifactCurrentVersion")
+  createdByAgent         Agent?                @relation("ArtifactVersionAuthor", fields: [createdByAgentId], references: [id], onDelete: SetNull)
+  sourceWorkflowAction   WorkflowAction?       @relation("ArtifactVersionSourceWorkflowAction", fields: [sourceWorkflowActionId], references: [id], onDelete: SetNull)
+  sourceWorkSession      WorkSession?          @relation("ArtifactVersionSourceWorkSession", fields: [sourceWorkSessionId], references: [id], onDelete: SetNull)
+  sourceAgentSession     AgentSession?         @relation("ArtifactVersionSourceAgentSession", fields: [sourceAgentSessionId], references: [id], onDelete: SetNull)
+  sourceContextPack      ContextPack?          @relation("ArtifactVersionSourceContextPack", fields: [sourceContextPackId], references: [id], onDelete: SetNull)
+  sourceModelCall        ModelCall?            @relation("ArtifactVersionSourceModelCall", fields: [sourceModelCallId], references: [id], onDelete: SetNull)
+  reviewSessions         AgentSession[]        @relation("ArtifactVersionReviewSessions")
+  revisedFromVersion     ArtifactVersion?      @relation("ArtifactVersionRevisionTree", fields: [revisedFromVersionId], references: [id], onDelete: SetNull)
+  revisedVersions        ArtifactVersion[]     @relation("ArtifactVersionRevisionTree")
+
+  @@unique([artifactId, versionNumber])
+  @@unique([artifactId, dedupeKey])
+  @@index([artifactId, contentHash])
+  @@index([artifactId, sourceHash, contractVersion])
+  @@index([createdAt])
+  @@map("artifact_versions")
+}
+
+model Discussion {
+  id               String           @id @default(uuid()) @db.Uuid
+  runId            String           @map("run_id") @db.Uuid
+  goalId           String?          @map("goal_id") @db.Uuid
+  triggerId        String?          @map("trigger_id") @db.Uuid
+  workflowActionId String?          @map("workflow_action_id") @db.Uuid
+  title            String
+  objective        String
+  status           String
+  participants     Json
+  budgetTokens     Int?             @map("budget_tokens")
+  maxRounds        Int              @default(4) @map("max_rounds")
+  roundsCompleted  Int              @default(0) @map("rounds_completed")
+  summary          Json?
+  decisionOutput   Json?            @map("decision_output")
+  sourceRefs       Json             @map("source_refs")
+  dedupeKey        String?          @map("dedupe_key")
+  startedAt        DateTime?        @map("started_at")
+  endedAt          DateTime?        @map("ended_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  run              Run              @relation(fields: [runId], references: [id], onDelete: Cascade)
+  goal             Goal?            @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  trigger          Trigger?         @relation(fields: [triggerId], references: [id], onDelete: SetNull)
+  workflowAction   WorkflowAction?  @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  rounds           DiscussionRound[]
+  decisions        Decision[]
+
+  @@index([runId, status, createdAt])
+  @@index([goalId, createdAt])
+  @@index([workflowActionId])
+  @@index([dedupeKey])
+  @@map("discussions")
+}
+
+model DiscussionRound {
+  id                    String      @id @default(uuid()) @db.Uuid
+  discussionId          String      @map("discussion_id") @db.Uuid
+  roundNumber           Int         @map("round_number")
+  roundType             String      @map("round_type")
+  status                String
+  facilitatorRole       String?     @map("facilitator_role")
+  payload               Json
+  messages              Json
+  summary               String?
+  sourceAgentSessionIds Json        @map("source_agent_session_ids")
+  sourceModelCallIds    Json        @map("source_model_call_ids")
+  sourceRefs            Json        @map("source_refs")
+  startedAt             DateTime?   @map("started_at")
+  completedAt           DateTime?   @map("completed_at")
+  createdAt             DateTime    @default(now()) @map("created_at")
+  discussion            Discussion  @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+
+  @@unique([discussionId, roundNumber])
+  @@index([discussionId, createdAt])
+  @@map("discussion_rounds")
 }
 
 model ToolCall {
