@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from charlotte.artifacts.contracts import ARTIFACT_SPECS
 from charlotte.goals.engine import GoalCreationSpec, GoalEngine
-from charlotte.persistence.models import Agent, Goal, GoalPriority, GoalStatus, WorkSession, WorkSessionStatus
+from charlotte.persistence.models import Agent, Goal, GoalPriority, GoalStatus, Run, WorkSession, WorkSessionStatus
 
 
 @dataclass(slots=True)
@@ -26,9 +26,43 @@ class ArtifactGoalPlanner:
 
         existing_titles = {goal.title for goal in parent_goal.child_goals}
         specs: list[GoalCreationSpec] = []
+        phase06_enabled = self._phase06_enabled(run_id)
+        marketing_goal_title = "Marketing positioning plan for the requested product"
+        if phase06_enabled and marketing_goal_title not in existing_titles:
+            specs.append(
+                GoalCreationSpec(
+                    title=marketing_goal_title,
+                    description="Launch a Marketing Work Session to clarify target segments, positioning, messaging, acquisition ideas, and marketing risks.",
+                    priority=GoalPriority.REQUIRED,
+                    participants=["project_director", "marketing_supervisor"],
+                    validation_criteria={
+                        "manual_review_required": True,
+                        "phase06_work_session": {
+                            "domain": "marketing",
+                            "session_type": "marketing_positioning_plan",
+                            "owner_role": "marketing_supervisor",
+                        },
+                    },
+                    blockers=[
+                        {
+                            "label": "Phase 06 marketing domain session required",
+                            "critical": True,
+                            "requires_domain_work": True,
+                        }
+                    ],
+                    owner_agent_id=self._agent_id_for_role("marketing_supervisor"),
+                    initial_status=GoalStatus.IN_PROGRESS,
+                )
+            )
         for artifact_spec in ARTIFACT_SPECS:
+            if (
+                artifact_spec.artifact_family == "v1"
+                or artifact_spec.artifact_key == "final_report_readiness"
+            ) and not phase06_enabled:
+                continue
             if artifact_spec.goal_title in existing_titles:
                 continue
+            criteria_key = "phase04_artifact" if artifact_spec.artifact_family == "phase04" else "phase06_artifact"
             specs.append(
                 GoalCreationSpec(
                     title=artifact_spec.goal_title,
@@ -37,11 +71,14 @@ class ArtifactGoalPlanner:
                     participants=["project_director", artifact_spec.owner_role, "review_supervisor"],
                     validation_criteria={
                         "manual_review_required": True,
-                        "phase04_artifact": {
+                        criteria_key: {
                             "artifact_key": artifact_spec.artifact_key,
+                            "canonical_key": artifact_spec.canonical_key,
+                            "artifact_family": artifact_spec.artifact_family,
                             "artifact_type": artifact_spec.artifact_type,
                             "contract_name": artifact_spec.contract_name,
                             "owner_role": artifact_spec.owner_role,
+                            "rendered_filename": artifact_spec.rendered_filename,
                             "contract_version": "1.0",
                         },
                     },
@@ -66,6 +103,13 @@ class ArtifactGoalPlanner:
             if work_session.status == WorkSessionStatus.COMPLETED and work_session.rollup_report and work_session.domain
         }
         return {"product", "cto"}.issubset(completed_domains)
+
+    def _phase06_enabled(self, run_id: str) -> bool:
+        run = self.session.get(Run, run_id)
+        if run is None or not isinstance(run.config, dict):
+            return False
+        raw_phase = str(run.config.get("phase") or "").strip()
+        return raw_phase >= "06"
 
     def _agent_id_for_role(self, role: str) -> str | None:
         agent = self.session.scalar(select(Agent).where(Agent.slug == role))

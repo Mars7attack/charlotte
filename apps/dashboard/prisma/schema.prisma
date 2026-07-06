@@ -233,6 +233,12 @@ enum ArtifactType {
   TECHNICAL_ARCHITECTURE_BRIEF  @map("technical_architecture_brief")
   TEST_STRATEGY_DRAFT           @map("test_strategy_draft")
   DECISION_LOG                  @map("decision_log")
+  PRD                           @map("prd")
+  TECH_SPEC                     @map("tech_spec")
+  MARKETING_PLAN                @map("marketing_plan")
+  BACKLOG                       @map("backlog")
+  RISK_REVIEW                   @map("risk_review")
+  FINAL_REPORT_READINESS        @map("final_report_readiness")
 }
 
 enum ArtifactStatus {
@@ -240,6 +246,8 @@ enum ArtifactStatus {
   NEEDS_REVIEW   @map("needs_review")
   REVIEWED       @map("reviewed")
   NEEDS_REVISION @map("needs_revision")
+  READY_FOR_FINALIZATION @map("ready_for_finalization")
+  BLOCKED        @map("blocked")
   SUPERSEDED     @map("superseded")
   FAILED         @map("failed")
 }
@@ -281,6 +289,7 @@ enum RoleSnapshotRole {
   PRODUCT_SUPERVISOR @map("product_supervisor")
   CTO_SUPERVISOR   @map("cto_supervisor")
   REVIEW_SUPERVISOR @map("review_supervisor")
+  MARKETING_SUPERVISOR @map("marketing_supervisor")
   CONTROL_PLANE    @map("control_plane")
 }
 
@@ -375,6 +384,8 @@ model AgentSession {
   reviewedArtifactVersionId String?   @map("reviewed_artifact_version_id") @db.Uuid
   sourceHash       String?            @map("source_hash")
   dedupeKey        String?            @map("dedupe_key")
+  artifactKey      String?            @map("artifact_key")
+  sourceRefs       Json?              @map("source_refs")
   outputPayload    Json?              @map("output_payload")
   validationStatus ValidationStatus?  @map("validation_status")
   validationErrors Json?              @map("validation_errors")
@@ -403,6 +414,7 @@ model AgentSession {
   @@index([validationStatus])
   @@index([reviewKind, qualitySignal])
   @@index([dedupeKey])
+  @@index([runId, artifactKey])
   @@map("agent_sessions")
 }
 
@@ -680,6 +692,8 @@ model WorkSession {
   startedAt          DateTime?         @map("started_at")
   endedAt            DateTime?         @map("ended_at")
   rollupReport       Json              @map("rollup_report")
+  sourceRefs         Json?             @map("source_refs")
+  dedupeKey          String?           @map("dedupe_key")
   createdAt          DateTime          @default(now()) @map("created_at")
   run                Run               @relation(fields: [runId], references: [id], onDelete: Cascade)
   workflowAction     WorkflowAction?   @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
@@ -693,6 +707,7 @@ model WorkSession {
   @@unique([workflowActionId, sessionType])
   @@index([runId, status, createdAt])
   @@index([runId, domain, sessionType])
+  @@index([workflowActionId, sessionType, dedupeKey])
   @@map("work_sessions")
 }
 
@@ -714,6 +729,8 @@ model Decision {
   alternativesConsidered Json           @map("alternatives_considered")
   payload               Json
   arbitrationPayload    Json?           @map("arbitration_payload")
+  impactedArtifacts     Json?           @map("impacted_artifacts")
+  impactedGoals         Json?           @map("impacted_goals")
   supersedesDecisionId  String?         @map("supersedes_decision_id") @db.Uuid
   createdAt             DateTime        @default(now()) @map("created_at")
   validatedAt           DateTime?       @map("validated_at")
@@ -760,6 +777,8 @@ model Artifact {
   name             String
   artifactKey      String          @map("artifact_key")
   artifactType     ArtifactType    @map("artifact_type")
+  canonicalKey     String?         @map("canonical_key")
+  artifactFamily   String?         @map("artifact_family")
   status           ArtifactStatus
   ownerAgentId     String?         @map("owner_agent_id") @db.Uuid
   currentVersionId String?         @map("current_version_id") @db.Uuid
@@ -777,6 +796,8 @@ model Artifact {
   @@unique([runId, artifactKey])
   @@index([runId, artifactType, status, createdAt])
   @@index([runId, goalId])
+  @@index([runId, canonicalKey])
+  @@index([runId, artifactFamily])
   @@index([currentVersionId])
   @@map("artifacts")
 }
@@ -798,6 +819,8 @@ model ArtifactVersion {
   validationPayload      Json?                 @map("validation_payload")
   validationStatus       ValidationStatus?     @map("validation_status")
   validationErrors       Json?                 @map("validation_errors")
+  readinessPayload       Json?                 @map("readiness_payload")
+  gapPayload             Json?                 @map("gap_payload")
   createdByAgentId       String?               @map("created_by_agent_id") @db.Uuid
   sourceWorkflowActionId String?               @map("source_workflow_action_id") @db.Uuid
   sourceWorkSessionId    String?               @map("source_work_session_id") @db.Uuid

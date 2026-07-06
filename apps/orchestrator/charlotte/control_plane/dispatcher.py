@@ -235,17 +235,17 @@ class ActionDispatcher:
 
     def _execute_work_session(self, action: WorkflowAction) -> dict[str, Any]:
         goal = self._goal_from_action(action)
-        phase03 = self._phase03_payload(goal)
-        session_type = str(phase03.get("session_type") or "").strip() if phase03 else None
+        work_session_payload = self._work_session_payload(goal)
+        session_type = str(work_session_payload.get("session_type") or "").strip() if work_session_payload else None
 
         existing = (
             self.work_session_repository.find_by_workflow_action_and_session_type(action.id, session_type)
             if session_type
             else self.work_session_repository.find_by_workflow_action(action.id)
         )
-        if existing is not None and existing.status == WorkSessionStatus.COMPLETED and (existing.rollup_report or not phase03):
-            if phase03:
-                self._finalize_phase03_goal(goal)
+        if existing is not None and existing.status == WorkSessionStatus.COMPLETED and (existing.rollup_report or not work_session_payload):
+            if work_session_payload:
+                self._finalize_domain_goal(goal)
             return {
                 "work_session_id": existing.id,
                 "status": existing.status.value,
@@ -264,7 +264,7 @@ class ActionDispatcher:
                 title=f"Work Session: {goal.title}",
                 status=WorkSessionStatus.RUNNING,
                 session_type=session_type,
-                domain=str(phase03.get("domain") or "").strip() or None if phase03 else None,
+                domain=str(work_session_payload.get("domain") or "").strip() or None if work_session_payload else None,
                 input_context_pack_id=None,
                 summary="",
                 started_at=now_utc(),
@@ -287,7 +287,7 @@ class ActionDispatcher:
                 },
             )
 
-        if phase03:
+        if work_session_payload:
             run = self.session.get(Run, action.run_id)
             if run is None:
                 raise RuntimeError(f"Run {action.run_id} not found.")
@@ -311,8 +311,9 @@ class ActionDispatcher:
                     "agent_session_ids": result.agent_session_ids,
                 },
             )
-            self._finalize_phase03_goal(goal)
-            self._maybe_enqueue_phase03_review_action(run_id=action.run_id)
+            self._finalize_domain_goal(goal)
+            if work_session.domain in {"product", "cto"}:
+                self._maybe_enqueue_phase03_review_action(run_id=action.run_id)
             return {
                 "work_session_id": work_session.id,
                 "status": work_session.status.value,
@@ -346,10 +347,10 @@ class ActionDispatcher:
 
     def _execute_review_task(self, action: WorkflowAction) -> dict[str, Any]:
         goal = self._goal_from_action(action)
-        phase04 = goal.validation_criteria.get("phase04_artifact")
-        if isinstance(phase04, dict):
-            return self._execute_artifact_review(action, goal=goal, phase04=phase04)
-        if self._phase03_payload(goal) is None and not self._run_has_phase03_rollups(action.run_id):
+        artifact_payload = self._artifact_payload(goal)
+        if isinstance(artifact_payload, dict):
+            return self._execute_artifact_review(action, goal=goal, artifact_payload=artifact_payload)
+        if self._work_session_payload(goal) is None and not self._run_has_phase03_rollups(action.run_id):
             recommendation = "await_human_review"
             if action.input_payload.get("recommend_goal_status") == GoalStatus.NEEDS_ARBITRATION.value:
                 self.goal_engine.transition_goal(
@@ -410,13 +411,13 @@ class ActionDispatcher:
 
     def _execute_artifact_generation(self, action: WorkflowAction) -> dict[str, Any]:
         goal = self._goal_from_action(action)
-        phase04 = goal.validation_criteria.get("phase04_artifact")
-        if not isinstance(phase04, dict):
-            raise RuntimeError(f"Workflow action {action.id} is missing Phase 04 artifact metadata.")
+        artifact_payload = self._artifact_payload(goal)
+        if not isinstance(artifact_payload, dict):
+            raise RuntimeError(f"Workflow action {action.id} is missing artifact metadata.")
         run = self.session.get(Run, action.run_id)
         if run is None:
             raise RuntimeError(f"Run {action.run_id} not found.")
-        artifact_key = str(phase04.get("artifact_key") or "").strip()
+        artifact_key = str(artifact_payload.get("artifact_key") or "").strip()
         spec = artifact_spec_by_key(artifact_key)
         result = self.artifact_manager.generate_for_goal(
             run=run,
@@ -425,27 +426,42 @@ class ActionDispatcher:
             spec=spec,
             force_retry_failed=bool(action.input_payload.get("force_retry_failed")),
         )
-        if goal.blockers:
-            goal.blockers = []
-        if goal.status == GoalStatus.BLOCKED:
-            self.goal_engine.transition_goal(
-                goal_id=goal.id,
-                new_status=GoalStatus.IN_PROGRESS,
-                reason="artifact generation completed",
-                changed_by="control_plane.dispatcher.artifact_generation",
-            )
-        if goal.status == GoalStatus.IN_PROGRESS:
-            self.goal_engine.transition_goal(
-                goal_id=goal.id,
-                new_status=GoalStatus.NEEDS_REVIEW,
-                reason="artifact generated and awaiting coherence review",
-                changed_by="control_plane.dispatcher.artifact_generation",
-            )
+        payload = result.version.structured_payload if result.version is not None and result.version.structured_payload else {}
+        readiness_status = str(payload.get("readiness_status") or "").strip()
+        readiness_blockers = [str(item).strip() for item in payload.get("readiness_blockers", []) if str(item).strip()]
+        if readiness_status == "blocked":
+            goal.blockers = [{"label": item, "critical": True} for item in readiness_blockers] or goal.blockers
+            if goal.status == GoalStatus.BLOCKED:
+                self.goal_engine.transition_goal(
+                    goal_id=goal.id,
+                    new_status=GoalStatus.NEEDS_INPUT,
+                    reason="artifact generation produced an explicit readiness gap",
+                    changed_by="control_plane.dispatcher.artifact_generation",
+                )
+        else:
+            if goal.blockers:
+                goal.blockers = []
+            if goal.status in {GoalStatus.BLOCKED, GoalStatus.NEEDS_INPUT}:
+                self.goal_engine.transition_goal(
+                    goal_id=goal.id,
+                    new_status=GoalStatus.IN_PROGRESS,
+                    reason="artifact generation completed",
+                    changed_by="control_plane.dispatcher.artifact_generation",
+                )
+            if goal.status == GoalStatus.IN_PROGRESS:
+                self.goal_engine.transition_goal(
+                    goal_id=goal.id,
+                    new_status=GoalStatus.NEEDS_REVIEW,
+                    reason="artifact generated and awaiting coherence review",
+                    changed_by="control_plane.dispatcher.artifact_generation",
+                )
         return {
             "artifact_id": result.artifact.id,
             "artifact_key": result.artifact.artifact_key,
             "artifact_version_id": result.version.id if result.version is not None else None,
             "status": result.artifact.status.value,
+            "readiness_status": readiness_status or None,
+            "readiness_blockers": readiness_blockers,
             "context_pack_id": result.context_pack_id,
             "dedupe_key": result.dedupe_key,
             "source_hash": result.source_hash,
@@ -453,11 +469,11 @@ class ActionDispatcher:
             "created_artifact": result.created_artifact,
         }
 
-    def _execute_artifact_review(self, action: WorkflowAction, *, goal: Goal, phase04: dict[str, Any]) -> dict[str, Any]:
+    def _execute_artifact_review(self, action: WorkflowAction, *, goal: Goal, artifact_payload: dict[str, Any]) -> dict[str, Any]:
         run = self.session.get(Run, action.run_id)
         if run is None:
             raise RuntimeError(f"Run {action.run_id} not found.")
-        artifact_key = str(phase04.get("artifact_key") or "").strip()
+        artifact_key = str(artifact_payload.get("artifact_key") or "").strip()
         artifact = self.artifact_repository.find_by_run_and_key(run.id, artifact_key)
         if artifact is None:
             raise RuntimeError(f"Artifact {artifact_key} does not exist for run {run.id}.")
@@ -473,8 +489,10 @@ class ActionDispatcher:
             version=version,
         )
         overall_signal = str(result.report.get("overall_signal") or "minor_issues").strip()
+        version_payload = dict(version.structured_payload or {})
+        readiness_status = str(version_payload.get("readiness_status") or "").strip()
         if overall_signal in {"needs_arbitration", "blocked"}:
-            artifact.status = ArtifactStatus.NEEDS_REVISION
+            artifact.status = ArtifactStatus.BLOCKED
             self.goal_engine.transition_goal(
                 goal_id=goal.id,
                 new_status=GoalStatus.NEEDS_ARBITRATION,
@@ -486,7 +504,11 @@ class ActionDispatcher:
             artifact.status = ArtifactStatus.NEEDS_REVISION
             recommendation = "needs_revision"
         else:
-            artifact.status = ArtifactStatus.REVIEWED
+            artifact.status = (
+                ArtifactStatus.READY_FOR_FINALIZATION
+                if readiness_status == "ready_for_finalization"
+                else ArtifactStatus.REVIEWED
+            )
             self.goal_engine.transition_goal(
                 goal_id=goal.id,
                 new_status=GoalStatus.VALIDATED,
@@ -693,7 +715,20 @@ class ActionDispatcher:
         payload = goal.validation_criteria.get("phase03")
         return payload if isinstance(payload, dict) else None
 
-    def _finalize_phase03_goal(self, goal: Goal) -> None:
+    def _work_session_payload(self, goal: Goal) -> dict[str, Any] | None:
+        payload = goal.validation_criteria.get("phase06_work_session")
+        if isinstance(payload, dict):
+            return payload
+        return self._phase03_payload(goal)
+
+    def _artifact_payload(self, goal: Goal) -> dict[str, Any] | None:
+        for key in ("phase06_artifact", "phase04_artifact"):
+            payload = goal.validation_criteria.get(key)
+            if isinstance(payload, dict):
+                return payload
+        return None
+
+    def _finalize_domain_goal(self, goal: Goal) -> None:
         if goal.blockers:
             goal.blockers = []
         if goal.status == GoalStatus.BLOCKED:
@@ -707,9 +742,12 @@ class ActionDispatcher:
             self.goal_engine.transition_goal(
                 goal_id=goal.id,
                 new_status=GoalStatus.VALIDATED,
-                reason="phase03 domain work produced the expected rollup and decisions",
+                reason="domain work produced the expected rollup and decisions",
                 changed_by="control_plane.dispatcher.work_session",
             )
+
+    def _finalize_phase03_goal(self, goal: Goal) -> None:
+        self._finalize_domain_goal(goal)
 
     def _source_payload_from_action(self, action: WorkflowAction) -> dict[str, Any]:
         payload: dict[str, Any] = {}

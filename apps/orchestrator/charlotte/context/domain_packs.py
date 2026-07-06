@@ -253,14 +253,17 @@ class DomainContextBuilder:
     ) -> ContextPack:
         payload = {
             "schema_name": "context_pack",
-            "schema_version": "phase04.v1",
+            "schema_version": "phase06.v1" if spec.artifact_family != "phase04" else "phase04.v1",
             "contract_version": "1.0",
             "type": "artifact_generation",
             "artifact": {
                 "artifact_key": spec.artifact_key,
+                "canonical_key": spec.canonical_key,
+                "artifact_family": spec.artifact_family,
                 "artifact_type": spec.artifact_type,
                 "contract_name": spec.contract_name,
                 "owner_role": spec.owner_role,
+                "rendered_filename": spec.rendered_filename,
             },
             "global_goal": run.global_goal,
             "initial_prompt": run.initial_prompt,
@@ -271,8 +274,11 @@ class DomainContextBuilder:
                 "status": goal.status.value,
                 "validation_criteria": goal.validation_criteria,
             },
-            "product_rollup": source_bundle.product_work_session.rollup_report,
-            "cto_rollup": source_bundle.cto_work_session.rollup_report,
+            "product_rollup": source_bundle.product_work_session.rollup_report if source_bundle.product_work_session else None,
+            "cto_rollup": source_bundle.cto_work_session.rollup_report if source_bundle.cto_work_session else None,
+            "marketing_rollup": (
+                source_bundle.marketing_work_session.rollup_report if source_bundle.marketing_work_session else None
+            ),
             "decisions": [
                 {
                     "id": decision.id,
@@ -293,6 +299,18 @@ class DomainContextBuilder:
                 for snapshot in source_bundle.role_snapshots
             ],
             "review_reports": [session.output_payload for session in source_bundle.review_reports if session.output_payload],
+            "discussions": [
+                {
+                    "id": discussion.id,
+                    "objective": discussion.objective,
+                    "status": discussion.status,
+                    "summary": discussion.summary,
+                    "decision_output": discussion.decision_output,
+                }
+                for discussion in source_bundle.discussions
+            ],
+            "source_gaps": source_bundle.source_gaps,
+            "source_coverage": source_bundle.source_coverage,
             "input_sources": source_bundle.source_ref_payloads(),
         }
         input_sources = [f"{ref.source_type}:{ref.source_id}" for ref in source_bundle.source_refs]

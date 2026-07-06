@@ -1,4 +1,4 @@
-import { Decision, Event, Trigger, WorkflowAction } from "@prisma/client";
+import { AgentSession, Artifact, Decision, Event, Trigger, WorkflowAction, WorkSession } from "@prisma/client";
 
 import { JsonPanel } from "@/components/json-panel";
 import { StatusPill } from "@/components/status-pill";
@@ -9,6 +9,9 @@ type TimelineFeedProps = {
   triggers: Trigger[];
   workflowActions: WorkflowAction[];
   decisions: Decision[];
+  workSessions?: WorkSession[];
+  artifacts?: Artifact[];
+  reviewSessions?: AgentSession[];
 };
 
 type TimelineItem = {
@@ -26,6 +29,9 @@ export function TimelineFeed({
   triggers,
   workflowActions,
   decisions,
+  workSessions = [],
+  artifacts = [],
+  reviewSessions = [],
 }: TimelineFeedProps) {
   const items: TimelineItem[] = [
     ...events.map((event) => ({
@@ -76,6 +82,49 @@ export function TimelineFeed({
         payload: decision.payload,
       },
       createdAt: decision.createdAt,
+    })),
+    ...workSessions.map((workSession) => ({
+      id: workSession.id,
+      type: "work_session",
+      label: workSession.sessionType ?? "work_session",
+      status: workSession.status,
+      summary: workSession.title,
+      payload: {
+        domain: workSession.domain,
+        goalId: workSession.goalId,
+        workflowActionId: workSession.workflowActionId,
+        summary: workSession.summary,
+        sourceRefs: workSession.sourceRefs,
+      },
+      createdAt: workSession.createdAt,
+    })),
+    ...artifacts.map((artifact) => ({
+      id: artifact.id,
+      type: "artifact",
+      label: artifact.artifactKey,
+      status: artifact.status,
+      summary: artifact.name,
+      payload: {
+        artifactType: artifact.artifactType,
+        artifactFamily: artifact.artifactFamily,
+        canonicalKey: artifact.canonicalKey,
+        currentVersionId: artifact.currentVersionId,
+      },
+      createdAt: artifact.createdAt,
+    })),
+    ...reviewSessions.map((session) => ({
+      id: session.id,
+      type: "review_session",
+      label: session.reviewKind ?? session.outputContract ?? "review",
+      status: session.qualitySignal ?? session.validationStatus ?? session.status,
+      summary: session.summary ?? "review session",
+      payload: {
+        workflowActionId: session.workflowActionId,
+        reviewedArtifactId: session.reviewedArtifactId,
+        reviewedArtifactVersionId: session.reviewedArtifactVersionId,
+        outputPayload: session.outputPayload,
+      },
+      createdAt: session.createdAt,
     })),
   ].sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
 

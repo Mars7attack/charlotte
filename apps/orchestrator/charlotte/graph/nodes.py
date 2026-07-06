@@ -992,6 +992,11 @@ class GoalControlPlaneNodes(BaseRunNodes):
             for work_session in run.work_sessions
             if work_session.domain == "cto" and work_session.rollup_report
         ]
+        marketing_rollups = [
+            work_session.rollup_report
+            for work_session in run.work_sessions
+            if work_session.domain == "marketing" and work_session.rollup_report
+        ]
         review_reports = [
             agent_session.output_payload
             for agent_session in run.agent_sessions
@@ -1015,21 +1020,24 @@ class GoalControlPlaneNodes(BaseRunNodes):
                 "constraints": [
                     "Control Plane does not choose product or technical substance.",
                     "Supervisors produce the rollups and proposed decisions.",
-                    "Project Director consolidates the latest product and CTO signals.",
+                    "Project Director consolidates the latest product, CTO, and marketing signals.",
                 ],
                 "open_questions": [
                     *(product_rollups[-1].get("open_questions", []) if product_rollups else []),
                     *(cto_rollups[-1].get("open_questions", []) if cto_rollups else []),
+                    *(marketing_rollups[-1].get("open_questions", []) if marketing_rollups else []),
                 ],
                 "blockers": [
                     *(product_rollups[-1].get("blockers", []) if product_rollups else []),
                     *(cto_rollups[-1].get("blockers", []) if cto_rollups else []),
+                    *(marketing_rollups[-1].get("blockers", []) if marketing_rollups else []),
                 ],
                 "references": {
                     "child_goal_ids": state.get("child_goal_ids", []),
                     "context_pack_id": state.get("context_pack_id"),
                     "product_rollups": product_rollups,
                     "cto_rollups": cto_rollups,
+                    "marketing_rollups": marketing_rollups,
                     "review_reports": review_reports,
                 },
                 "obsolete_context_to_ignore": [],

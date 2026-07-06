@@ -45,6 +45,16 @@ class GoalRepository:
             self.session.scalars(select(Goal).where(Goal.parent_goal_id == parent_goal_id).order_by(Goal.created_at.asc())).all()
         )
 
+    def find_by_run_and_artifact_key(self, run_id: str, artifact_key: str) -> Goal | None:
+        for goal in self.list_by_run(run_id):
+            for key in ("phase06_artifact", "phase04_artifact"):
+                payload = goal.validation_criteria.get(key)
+                if not isinstance(payload, dict):
+                    continue
+                if str(payload.get("artifact_key") or "").strip() == artifact_key:
+                    return goal
+        return None
+
     def latest_history_for_goal(self, goal_id: str) -> GoalStatusHistory | None:
         return self.session.scalar(
             select(GoalStatusHistory)

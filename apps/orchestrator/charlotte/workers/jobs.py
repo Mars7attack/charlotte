@@ -53,6 +53,8 @@ def _invoke_run_graph(run_id: str, *, resume: bool = False) -> None:
             graph.invoke(invoke_state)
         except Exception as exc:
             logger.exception("run_graph.error", extra={"run_id": run_id})
+            if not session.is_active:
+                session.rollback()
             run = session.get(Run, run_id)
             if not run or run.status != RunStatus.FAILED:
                 nodes.fail_run(
@@ -64,17 +66,36 @@ def _invoke_run_graph(run_id: str, *, resume: bool = False) -> None:
             return
 
 
+def _maybe_schedule_continue_run(run_id: str) -> bool:
+    with SessionLocal() as session:
+        run = session.get(Run, run_id)
+        if run is None:
+            return False
+        if run.status != RunStatus.RUNNING:
+            return False
+        if str(run.stop_reason or "").strip() != "iteration_limit_reached":
+            return False
+    continue_run.send(run_id)
+    logger.info("continue_run.scheduled", extra={"run_id": run_id, "reason": "iteration_limit_reached"})
+    return True
+
+
+def _run_graph_job(run_id: str, *, resume: bool = False) -> None:
+    _invoke_run_graph(run_id, resume=resume)
+    _maybe_schedule_continue_run(run_id)
+
+
 @dramatiq.actor(broker=broker, queue_name="runs", max_retries=0)
 def start_run(run_id: str) -> None:
     logger.info("start_run.begin", extra={"run_id": run_id})
-    _invoke_run_graph(run_id)
+    _run_graph_job(run_id)
     logger.info("start_run.success", extra={"run_id": run_id})
 
 
 @dramatiq.actor(broker=broker, queue_name="runs", max_retries=0)
 def continue_run(run_id: str) -> None:
     logger.info("continue_run.begin", extra={"run_id": run_id})
-    _invoke_run_graph(run_id, resume=True)
+    _run_graph_job(run_id, resume=True)
     logger.info("continue_run.success", extra={"run_id": run_id})
 
 

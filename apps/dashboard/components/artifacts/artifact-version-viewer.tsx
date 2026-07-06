@@ -25,6 +25,8 @@ type ArtifactVersionShape = {
   validationStatus?: string | null;
   validationErrors?: unknown;
   structuredPayload?: unknown;
+  readinessPayload?: unknown;
+  gapPayload?: unknown;
   reviewSignals?: Array<{
     id: string;
     qualitySignal?: string | null;
@@ -75,6 +77,14 @@ export function ArtifactVersionViewer({ versions }: ArtifactVersionViewerProps) 
         <StatusPill label={`v${selectedVersion.versionNumber}`} />
         <StatusPill label={selectedVersion.contentFormat} />
         <StatusPill label={selectedVersion.validationStatus ?? "n/a"} />
+        {selectedVersion.readinessPayload && typeof selectedVersion.readinessPayload === "object" ? (
+          <StatusPill
+            label={String(
+              (selectedVersion.readinessPayload as { readiness_status?: string }).readiness_status ??
+                "readiness",
+            )}
+          />
+        ) : null}
         {selectedVersion.revisedFromVersionNumber ? (
           <StatusPill label={`revision of v${selectedVersion.revisedFromVersionNumber}`} />
         ) : null}
@@ -134,6 +144,9 @@ export function ArtifactVersionViewer({ versions }: ArtifactVersionViewerProps) 
 
       <div className="grid gap-4 lg:grid-cols-2">
         <JsonPanel title="Structured payload" value={selectedVersion.structuredPayload ?? {}} />
+        <JsonPanel title="Readiness / gaps" value={selectedVersion.readinessPayload ?? selectedVersion.gapPayload ?? {}} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
         <JsonPanel
           title="Revision request"
           value={selectedVersion.revisionRequest ?? selectedVersion.validationErrors ?? []}

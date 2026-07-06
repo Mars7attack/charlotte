@@ -129,7 +129,7 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
         status=RunStatus.CREATED,
         global_goal=global_goal,
         config={
-            "phase": "05",
+            "phase": "06",
             "graph_mode": "bootstrap_observable" if is_bootstrap else "goal_control_plane",
         },
         budget_tokens=payload.budget_tokens,
@@ -442,6 +442,140 @@ def get_artifact_revisions(run_id: str, session: Session = Depends(get_db_sessio
             }
             for revision in revisions
         ]
+    }
+
+
+@router.get("/{run_id}/marketing")
+def get_marketing(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    work_sessions = session.scalars(
+        select(WorkSession)
+        .where(WorkSession.run_id == run_id, WorkSession.domain == "marketing")
+        .options(selectinload(WorkSession.owner_agent))
+        .order_by(WorkSession.created_at.asc())
+    ).all()
+    agent_sessions = session.scalars(
+        select(AgentSession)
+        .join(Agent, Agent.id == AgentSession.agent_id)
+        .where(AgentSession.run_id == run_id, Agent.slug == "marketing_supervisor")
+        .options(selectinload(AgentSession.agent), selectinload(AgentSession.model_calls))
+        .order_by(AgentSession.created_at.asc())
+    ).all()
+    return {
+        "marketing_work_sessions": [
+            {
+                **model_to_dict(work_session),
+                "owner_agent": model_to_dict(work_session.owner_agent) if work_session.owner_agent else None,
+            }
+            for work_session in work_sessions
+        ],
+        "marketing_agent_sessions": [
+            {
+                **model_to_dict(agent_session),
+                "agent": model_to_dict(agent_session.agent) if agent_session.agent else None,
+                "model_call_ids": [model_call.id for model_call in agent_session.model_calls],
+            }
+            for agent_session in agent_sessions
+        ],
+    }
+
+
+@router.get("/{run_id}/v1-artifacts")
+def get_v1_artifacts(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    artifacts = session.scalars(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.artifact_family == "v1")
+        .options(selectinload(Artifact.current_version), selectinload(Artifact.versions))
+        .order_by(Artifact.created_at.asc())
+    ).all()
+    return {
+        "artifacts": [
+            {
+                **model_to_dict(artifact),
+                "current_version": model_to_dict(artifact.current_version) if artifact.current_version is not None else None,
+                "version_count": len(artifact.versions),
+            }
+            for artifact in artifacts
+        ]
+    }
+
+
+@router.get("/{run_id}/v1-artifacts/readiness")
+def get_v1_artifact_readiness(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    artifacts = session.scalars(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.artifact_family == "v1")
+        .options(selectinload(Artifact.current_version))
+        .order_by(Artifact.created_at.asc())
+    ).all()
+    return {
+        "readiness": [
+            {
+                "artifact_id": artifact.id,
+                "artifact_key": artifact.artifact_key,
+                "canonical_key": artifact.canonical_key,
+                "artifact_family": artifact.artifact_family,
+                "status": artifact.status.value,
+                "readiness_payload": (
+                    artifact.current_version.readiness_payload if artifact.current_version is not None else None
+                ),
+                "current_version_id": artifact.current_version_id,
+            }
+            for artifact in artifacts
+        ]
+    }
+
+
+@router.get("/{run_id}/v1-artifacts/gaps")
+def get_v1_artifact_gaps(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, list[dict[str, Any]]]:
+    artifacts = session.scalars(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.artifact_family == "v1")
+        .options(selectinload(Artifact.current_version))
+        .order_by(Artifact.created_at.asc())
+    ).all()
+    return {
+        "gaps": [
+            {
+                "artifact_id": artifact.id,
+                "artifact_key": artifact.artifact_key,
+                "status": artifact.status.value,
+                "gap_payload": artifact.current_version.gap_payload if artifact.current_version is not None else None,
+            }
+            for artifact in artifacts
+        ]
+    }
+
+
+@router.get("/{run_id}/decision-log")
+def get_decision_log(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    decision_log_artifact = session.scalar(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.artifact_key == "05_decision_log")
+        .options(selectinload(Artifact.current_version))
+    )
+    decisions = session.scalars(select(Decision).where(Decision.run_id == run_id).order_by(Decision.created_at.asc())).all()
+    return {
+        "artifact": model_to_dict(decision_log_artifact) if decision_log_artifact is not None else None,
+        "current_version": (
+            model_to_dict(decision_log_artifact.current_version)
+            if decision_log_artifact is not None and decision_log_artifact.current_version is not None
+            else None
+        ),
+        "decisions": [model_to_dict(decision) for decision in decisions],
+    }
+
+
+@router.get("/{run_id}/final-report-readiness")
+def get_final_report_readiness(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    artifact = session.scalar(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.artifact_key == "final_report_readiness")
+        .options(selectinload(Artifact.current_version), selectinload(Artifact.versions))
+    )
+    return {
+        "artifact": model_to_dict(artifact) if artifact is not None else None,
+        "current_version": model_to_dict(artifact.current_version) if artifact is not None and artifact.current_version is not None else None,
+        "versions": [model_to_dict(version) for version in artifact.versions] if artifact is not None else [],
     }
 
 

@@ -13,7 +13,7 @@
     "db:migrate": "dotenv -e .env -- env PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator python scripts/apply_phase05_migration.py",
     "db:validate": "dotenv -e .env -- npm exec --workspace dashboard prisma validate",
     "db:studio": "dotenv -e .env -- npm run prisma:studio --workspace dashboard",
-    "schema:check": "dotenv -e .env -- env PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator python scripts/check_phase05_schema_alignment.py",
+    "schema:check": "dotenv -e .env -- env PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator python scripts/check_phase06_schema_alignment.py",
     "test": "npm run test --workspace dashboard && PYTHONPATH=apps/orchestrator uv run --project apps/orchestrator pytest apps/orchestrator/tests"
   },
   "devDependencies": {

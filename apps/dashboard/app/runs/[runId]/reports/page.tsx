@@ -58,7 +58,7 @@ export default async function ReportsPage({ params }: ReportsPageProps) {
             <p className="text-xs uppercase tracking-[0.28em] text-rose-200">Reports</p>
             <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
             <p className="mt-2 text-sm text-slate-300">
-              Rapports valides et invalides, plus decisions proposees liees au run.
+              Rollups Product / CTO / Marketing, rapports de review et decisions persistantes qui alimentent les artifacts V1.
             </p>
           </div>
           <Link
@@ -120,6 +120,10 @@ export default async function ReportsPage({ params }: ReportsPageProps) {
                 status: decision.status,
                 sourceAgentSessionId: decision.sourceAgentSessionId,
                 sourceWorkSessionId: decision.sourceWorkSessionId,
+                sourceDiscussionId: decision.sourceDiscussionId,
+                sourceArbitrationAgentSessionId: decision.sourceArbitrationAgentSessionId,
+                impactedArtifacts: decision.impactedArtifacts,
+                impactedGoals: decision.impactedGoals,
                 rationale: decision.rationale,
                 payload: decision.payload,
               }}

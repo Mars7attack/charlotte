@@ -33,7 +33,7 @@ export default async function AgentsPage({ params }: AgentsPageProps) {
             <p className="text-xs uppercase tracking-[0.28em] text-emerald-200">Agents</p>
             <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
             <p className="mt-2 text-sm text-slate-300">
-              Agents actifs, sessions associees et signaux d’execution Phase 03.
+              Agents actifs, dont le domaine marketing Phase 06, leurs sessions associees et les signaux d’execution du run.
             </p>
           </div>
           <Link

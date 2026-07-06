@@ -117,19 +117,23 @@ agents:
   marketing_supervisor:
     role: marketing_supervisor
     label: Marketing Supervisor
-    enabled: false
+    enabled: true
     level: supervisor
     agent_type: supervisor
     team: marketing
-    prompt_path: packages/prompts/agents/review_supervisor.md
+    prompt_path: packages/prompts/agents/marketing_supervisor.md
     output_contract: supervisor_rollup_report
     default_model: google/gemma-4-31b-it:free
-    capabilities: []
-    allowed_session_types: []
+    capabilities:
+      - synthesize_positioning
+      - surface_go_to_market_risks
+      - propose_marketing_decisions
+    allowed_session_types:
+      - marketing_positioning_plan
     domain: marketing
     budget:
-      max_tokens: 500
-      timeout_seconds: 45
+      max_tokens: 900
+      timeout_seconds: 60
   review_lead:
     role: review_lead
     label: Review Lead

@@ -33,7 +33,7 @@ export default async function SessionsPage({ params }: SessionsPageProps) {
             <p className="text-xs uppercase tracking-[0.28em] text-teal-200">Sessions</p>
             <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
             <p className="mt-2 text-sm text-slate-300">
-              Work Sessions specialisees et Agent Sessions qui en derivent.
+              Work Sessions specialisees, y compris marketing Phase 06, et Agent Sessions qui en derivent.
             </p>
           </div>
           <Link

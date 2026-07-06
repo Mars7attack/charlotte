@@ -3,33 +3,6 @@
     "ArtifactRevisionRequest": {
       "additionalProperties": false,
       "properties": {
-        "contract_version": {
-          "default": "1.0",
-          "title": "Contract Version",
-          "type": "string"
-        },
-        "reason": {
-          "maxLength": 1200,
-          "minLength": 8,
-          "title": "Reason",
-          "type": "string"
-        },
-        "related_decision_ids": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 8,
-          "title": "Related Decision Ids",
-          "type": "array"
-        },
-        "requested_changes": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 12,
-          "title": "Requested Changes",
-          "type": "array"
-        },
         "schema_name": {
           "const": "artifact_revision_request",
           "default": "artifact_revision_request",
@@ -41,36 +14,16 @@
           "title": "Schema Version",
           "type": "string"
         },
-        "severity": {
-          "default": "medium",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "critical"
-          ],
-          "title": "Severity",
+        "contract_version": {
+          "default": "1.0",
+          "title": "Contract Version",
           "type": "string"
         },
-        "source_artifact_version_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Source Artifact Version Id"
-        },
-        "source_refs": {
-          "items": {
-            "$ref": "#/$defs/ArtifactSourceRef"
-          },
-          "maxItems": 16,
-          "title": "Source Refs",
-          "type": "array"
+        "target_artifact_key": {
+          "maxLength": 120,
+          "minLength": 3,
+          "title": "Target Artifact Key",
+          "type": "string"
         },
         "target_artifact_id": {
           "anyOf": [
@@ -84,11 +37,58 @@
           "default": null,
           "title": "Target Artifact Id"
         },
-        "target_artifact_key": {
-          "maxLength": 120,
-          "minLength": 3,
-          "title": "Target Artifact Key",
+        "source_artifact_version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Artifact Version Id"
+        },
+        "requested_changes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Requested Changes",
+          "type": "array"
+        },
+        "reason": {
+          "maxLength": 1200,
+          "minLength": 8,
+          "title": "Reason",
           "type": "string"
+        },
+        "severity": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "related_decision_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Related Decision Ids",
+          "type": "array"
+        },
+        "source_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactSourceRef"
+          },
+          "maxItems": 16,
+          "title": "Source Refs",
+          "type": "array"
         }
       },
       "required": [
@@ -101,6 +101,53 @@
     "ArtifactSourceRef": {
       "additionalProperties": false,
       "properties": {
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        },
         "content_hash": {
           "maxLength": 128,
           "minLength": 8,
@@ -120,40 +167,6 @@
           "default": null,
           "title": "Label"
         },
-        "output_contract": {
-          "anyOf": [
-            {
-              "maxLength": 120,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Output Contract"
-        },
-        "source_id": {
-          "maxLength": 120,
-          "minLength": 2,
-          "title": "Source Id",
-          "type": "string"
-        },
-        "source_type": {
-          "enum": [
-            "work_session",
-            "agent_session",
-            "decision",
-            "role_snapshot",
-            "goal",
-            "artifact",
-            "discussion",
-            "context_pack",
-            "workflow_action"
-          ],
-          "title": "Source Type",
-          "type": "string"
-        },
         "summary": {
           "anyOf": [
             {
@@ -166,19 +179,6 @@
           ],
           "default": null,
           "title": "Summary"
-        },
-        "validation_status": {
-          "anyOf": [
-            {
-              "maxLength": 32,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Validation Status"
         }
       },
       "required": [
@@ -202,14 +202,6 @@
           "title": "Action",
           "type": "string"
         },
-        "alternatives_considered": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 8,
-          "title": "Alternatives Considered",
-          "type": "array"
-        },
         "decision_id": {
           "anyOf": [
             {
@@ -221,6 +213,18 @@
           ],
           "default": null,
           "title": "Decision Id"
+        },
+        "title": {
+          "maxLength": 180,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 2000,
+          "minLength": 8,
+          "title": "Description",
+          "type": "string"
         },
         "decision_type": {
           "enum": [
@@ -236,11 +240,27 @@
           "title": "Decision Type",
           "type": "string"
         },
-        "description": {
-          "maxLength": 2000,
+        "rationale": {
+          "maxLength": 3000,
           "minLength": 8,
-          "title": "Description",
+          "title": "Rationale",
           "type": "string"
+        },
+        "alternatives_considered": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Alternatives Considered",
+          "type": "array"
+        },
+        "risks": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Risks",
+          "type": "array"
         },
         "impacted_artifacts": {
           "items": {
@@ -258,20 +278,6 @@
           "title": "Impacted Goals",
           "type": "array"
         },
-        "rationale": {
-          "maxLength": 3000,
-          "minLength": 8,
-          "title": "Rationale",
-          "type": "string"
-        },
-        "risks": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 10,
-          "title": "Risks",
-          "type": "array"
-        },
         "supersedes_decision_id": {
           "anyOf": [
             {
@@ -283,12 +289,6 @@
           ],
           "default": null,
           "title": "Supersedes Decision Id"
-        },
-        "title": {
-          "maxLength": 180,
-          "minLength": 3,
-          "title": "Title",
-          "type": "string"
         }
       },
       "required": [
@@ -308,12 +308,6 @@
           "title": "Goal Id",
           "type": "string"
         },
-        "reason": {
-          "maxLength": 800,
-          "minLength": 8,
-          "title": "Reason",
-          "type": "string"
-        },
         "status": {
           "enum": [
             "not_started",
@@ -329,6 +323,12 @@
           ],
           "title": "Status",
           "type": "string"
+        },
+        "reason": {
+          "maxLength": 800,
+          "minLength": 8,
+          "title": "Reason",
+          "type": "string"
         }
       },
       "required": [
@@ -342,29 +342,16 @@
   },
   "additionalProperties": false,
   "properties": {
-    "alternatives_considered": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 8,
-      "title": "Alternatives Considered",
-      "type": "array"
+    "schema_name": {
+      "const": "arbitration_result",
+      "default": "arbitration_result",
+      "title": "Schema Name",
+      "type": "string"
     },
-    "artifact_revision_requests": {
-      "items": {
-        "$ref": "#/$defs/ArtifactRevisionRequest"
-      },
-      "maxItems": 8,
-      "title": "Artifact Revision Requests",
-      "type": "array"
-    },
-    "context_sources": {
-      "items": {
-        "$ref": "#/$defs/ArtifactSourceRef"
-      },
-      "maxItems": 24,
-      "title": "Context Sources",
-      "type": "array"
+    "schema_version": {
+      "default": "phase05.v1",
+      "title": "Schema Version",
+      "type": "string"
     },
     "contract_version": {
       "default": "1.0",
@@ -376,6 +363,42 @@
       "minLength": 8,
       "title": "Decision Question",
       "type": "string"
+    },
+    "context_sources": {
+      "items": {
+        "$ref": "#/$defs/ArtifactSourceRef"
+      },
+      "maxItems": 24,
+      "title": "Context Sources",
+      "type": "array"
+    },
+    "selected_option": {
+      "maxLength": 600,
+      "minLength": 3,
+      "title": "Selected Option",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 3000,
+      "minLength": 8,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "alternatives_considered": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Alternatives Considered",
+      "type": "array"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Risks",
+      "type": "array"
     },
     "decision_updates": {
       "items": {
@@ -393,41 +416,18 @@
       "title": "Goal Updates Requested",
       "type": "array"
     },
-    "rationale": {
-      "maxLength": 3000,
-      "minLength": 8,
-      "title": "Rationale",
-      "type": "string"
+    "artifact_revision_requests": {
+      "items": {
+        "$ref": "#/$defs/ArtifactRevisionRequest"
+      },
+      "maxItems": 8,
+      "title": "Artifact Revision Requests",
+      "type": "array"
     },
     "requires_user_input": {
       "default": false,
       "title": "Requires User Input",
       "type": "boolean"
-    },
-    "risks": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 10,
-      "title": "Risks",
-      "type": "array"
-    },
-    "schema_name": {
-      "const": "arbitration_result",
-      "default": "arbitration_result",
-      "title": "Schema Name",
-      "type": "string"
-    },
-    "schema_version": {
-      "default": "phase05.v1",
-      "title": "Schema Version",
-      "type": "string"
-    },
-    "selected_option": {
-      "maxLength": 600,
-      "minLength": 3,
-      "title": "Selected Option",
-      "type": "string"
     }
   },
   "required": [

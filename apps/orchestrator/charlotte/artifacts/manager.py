@@ -132,7 +132,10 @@ class ArtifactManager:
             )
         if existing_version is not None:
             artifact.current_version_id = existing_version.id
-            artifact.status = ArtifactStatus.NEEDS_REVIEW if artifact.status != ArtifactStatus.REVIEWED else artifact.status
+            artifact.status = self._artifact_status_from_payload(
+                existing_version.structured_payload or {},
+                fallback=artifact.status,
+            )
             self.event_store.append_event(
                 run_id=run.id,
                 source_type="artifact",
@@ -174,6 +177,9 @@ class ArtifactManager:
 
         try:
             structured_payload = self.generator.generate(bundle)
+            if self._supports_phase06_payload(spec.contract_name):
+                structured_payload["generated_from_workflow_action_id"] = workflow_action.id
+                structured_payload["generated_from_context_pack_id"] = context_pack.id
             validation = self.validator.validate(
                 contract_name=spec.contract_name,
                 raw_output=json.dumps(structured_payload, ensure_ascii=True),
@@ -207,21 +213,36 @@ class ArtifactManager:
                 source_hash=bundle.source_hash,
                 dedupe_key=dedupe_key,
                 created_by_agent_id=owner_agent.id,
+                readiness_payload=self._readiness_payload(validation.payload) if self._supports_phase06_payload(spec.contract_name) else None,
+                gap_payload=self._gap_payload(validation.payload) if self._supports_phase06_payload(spec.contract_name) else None,
             )
             artifact.current_version_id = version.id
-            artifact.status = ArtifactStatus.NEEDS_REVIEW
+            artifact.status = self._artifact_status_from_payload(validation.payload)
+            artifact.canonical_key = spec.canonical_key
+            artifact.artifact_family = spec.artifact_family
             artifact.metadata_payload = {
                 **(artifact.metadata_payload or {}),
                 "contract_name": spec.contract_name,
                 "contract_version": "1.0",
+                "canonical_key": spec.canonical_key,
+                "artifact_family": spec.artifact_family,
                 "last_context_pack_id": context_pack.id,
                 "last_source_hash": bundle.source_hash,
                 "last_dedupe_key": dedupe_key,
                 "last_generated_at": now_utc().isoformat(),
                 "source_report_refs": bundle.source_ref_payloads(),
                 "source_decision_ids": [decision.id for decision in bundle.decisions],
+                "source_gaps": bundle.source_gaps,
+                "source_coverage": bundle.source_coverage,
+                "readiness_status": validation.payload.get("readiness_status"),
+                "readiness_blockers": validation.payload.get("readiness_blockers", []),
+                "known_gaps": validation.payload.get("known_gaps", []),
             }
-            self._update_decision_impacts(artifact_key=spec.artifact_key, decisions=bundle.decisions)
+            self._update_decision_impacts(
+                artifact_key=spec.artifact_key,
+                goal_id=goal.id,
+                decisions=bundle.decisions,
+            )
             if created_artifact:
                 self.event_store.append_event(
                     run_id=run.id,
@@ -305,11 +326,19 @@ class ArtifactManager:
             workflow_action_id=workflow_action_id,
             name=spec.display_name,
             artifact_key=spec.artifact_key,
+            canonical_key=spec.canonical_key,
+            artifact_family=spec.artifact_family,
             artifact_type=ArtifactType(spec.artifact_type),
             status=ArtifactStatus.DRAFT,
             owner_agent_id=owner_agent_id,
             current_version_id=None,
-            metadata_payload={"artifact_type": spec.artifact_type, "artifact_key": spec.artifact_key},
+            metadata_payload={
+                "artifact_type": spec.artifact_type,
+                "artifact_key": spec.artifact_key,
+                "canonical_key": spec.canonical_key,
+                "artifact_family": spec.artifact_family,
+                "rendered_filename": spec.rendered_filename,
+            },
         )
         self.session.add(artifact)
         self.session.flush()
@@ -327,6 +356,8 @@ class ArtifactManager:
         source_hash: str,
         dedupe_key: str,
         created_by_agent_id: str | None,
+        readiness_payload: dict[str, Any] | None = None,
+        gap_payload: dict[str, Any] | None = None,
         source_work_session_id: str | None = None,
         source_agent_session_id: str | None = None,
         source_model_call_id: str | None = None,
@@ -350,6 +381,8 @@ class ArtifactManager:
             validation_payload=structured_payload,
             validation_status=ValidationStatus.VALID,
             validation_errors=[],
+            readiness_payload=readiness_payload,
+            gap_payload=gap_payload,
             created_by_agent_id=created_by_agent_id,
             source_workflow_action_id=workflow_action.id,
             source_work_session_id=source_work_session_id,
@@ -379,14 +412,71 @@ class ArtifactManager:
             raise RuntimeError(f"Agent {role} is not synchronized in the database.")
         return agent
 
-    def _update_decision_impacts(self, *, artifact_key: str, decisions) -> None:
+    def _update_decision_impacts(self, *, artifact_key: str, goal_id: str | None, decisions) -> None:
         for decision in decisions:
             payload = dict(decision.payload or {})
             impacted_artifacts = list(payload.get("impacted_artifacts") or [])
             if artifact_key not in impacted_artifacts:
                 impacted_artifacts.append(artifact_key)
             payload["impacted_artifacts"] = impacted_artifacts
+            impacted_goals = list(payload.get("impacted_goals") or [])
+            if goal_id and goal_id not in impacted_goals:
+                impacted_goals.append(goal_id)
+            payload["impacted_goals"] = impacted_goals
             decision.payload = payload
+            decision.impacted_artifacts = impacted_artifacts
+            decision.impacted_goals = impacted_goals
+
+    def _artifact_status_from_payload(
+        self,
+        payload: dict[str, Any],
+        fallback: ArtifactStatus = ArtifactStatus.NEEDS_REVIEW,
+    ) -> ArtifactStatus:
+        readiness_status = str(payload.get("readiness_status") or "").strip()
+        if readiness_status == "ready_for_finalization":
+            return ArtifactStatus.READY_FOR_FINALIZATION
+        if readiness_status == "blocked":
+            return ArtifactStatus.BLOCKED
+        if readiness_status == "reviewed":
+            return ArtifactStatus.REVIEWED
+        if readiness_status == "needs_revision":
+            return ArtifactStatus.NEEDS_REVISION
+        if readiness_status == "failed":
+            return ArtifactStatus.FAILED
+        return fallback
+
+    def _readiness_payload(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        readiness_status = payload.get("readiness_status")
+        if readiness_status is None:
+            return None
+        return {
+            "artifact_key": payload.get("artifact_key"),
+            "artifact_family": payload.get("artifact_family"),
+            "readiness_status": readiness_status,
+            "readiness_blockers": payload.get("readiness_blockers", []),
+            "known_gaps": payload.get("known_gaps", []),
+        }
+
+    def _gap_payload(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        known_gaps = list(payload.get("known_gaps") or [])
+        if not known_gaps:
+            return None
+        return {
+            "artifact_key": payload.get("artifact_key"),
+            "known_gaps": known_gaps,
+            "assumptions": payload.get("assumptions", []),
+            "open_questions": payload.get("open_questions", []),
+        }
+
+    def _supports_phase06_payload(self, contract_name: str) -> bool:
+        return contract_name in {
+            "prd_artifact",
+            "tech_spec_artifact",
+            "marketing_plan_artifact",
+            "backlog_artifact",
+            "risk_review_artifact",
+            "final_report_readiness",
+        }
 
     def _causal_payload(
         self,

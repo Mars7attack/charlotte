@@ -3,6 +3,53 @@
     "ArtifactSourceRef": {
       "additionalProperties": false,
       "properties": {
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        },
         "content_hash": {
           "maxLength": 128,
           "minLength": 8,
@@ -22,40 +69,6 @@
           "default": null,
           "title": "Label"
         },
-        "output_contract": {
-          "anyOf": [
-            {
-              "maxLength": 120,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Output Contract"
-        },
-        "source_id": {
-          "maxLength": 120,
-          "minLength": 2,
-          "title": "Source Id",
-          "type": "string"
-        },
-        "source_type": {
-          "enum": [
-            "work_session",
-            "agent_session",
-            "decision",
-            "role_snapshot",
-            "goal",
-            "artifact",
-            "discussion",
-            "context_pack",
-            "workflow_action"
-          ],
-          "title": "Source Type",
-          "type": "string"
-        },
         "summary": {
           "anyOf": [
             {
@@ -68,19 +81,6 @@
           ],
           "default": null,
           "title": "Summary"
-        },
-        "validation_status": {
-          "anyOf": [
-            {
-              "maxLength": 32,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Validation Status"
         }
       },
       "required": [
@@ -94,10 +94,9 @@
   },
   "additionalProperties": false,
   "properties": {
-    "artifact_type": {
-      "const": "project_brief",
-      "default": "project_brief",
-      "title": "Artifact Type",
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
       "type": "string"
     },
     "contract_version": {
@@ -105,78 +104,22 @@
       "title": "Contract Version",
       "type": "string"
     },
-    "decisions_referenced": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 20,
-      "title": "Decisions Referenced",
-      "type": "array"
-    },
-    "generated_at": {
-      "format": "date-time",
-      "title": "Generated At",
+    "artifact_type": {
+      "const": "project_brief",
+      "default": "project_brief",
+      "title": "Artifact Type",
       "type": "string"
     },
-    "key_decisions": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 10,
-      "title": "Key Decisions",
-      "type": "array"
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
     },
-    "key_technical_assumptions": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 10,
-      "title": "Key Technical Assumptions",
-      "type": "array"
-    },
-    "mvp_summary": {
-      "maxLength": 2000,
+    "summary": {
+      "maxLength": 3000,
       "minLength": 12,
-      "title": "Mvp Summary",
-      "type": "string"
-    },
-    "open_questions": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 16,
-      "title": "Open Questions",
-      "type": "array"
-    },
-    "problem_statement": {
-      "maxLength": 2400,
-      "minLength": 12,
-      "title": "Problem Statement",
-      "type": "string"
-    },
-    "product_hypothesis": {
-      "maxLength": 2000,
-      "minLength": 12,
-      "title": "Product Hypothesis",
-      "type": "string"
-    },
-    "risks": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 16,
-      "title": "Risks",
-      "type": "array"
-    },
-    "schema_name": {
-      "const": "project_brief_artifact",
-      "default": "project_brief_artifact",
-      "title": "Schema Name",
-      "type": "string"
-    },
-    "schema_version": {
-      "default": "1.0",
-      "title": "Schema Version",
+      "title": "Summary",
       "type": "string"
     },
     "source_refs": {
@@ -187,10 +130,45 @@
       "title": "Source Refs",
       "type": "array"
     },
-    "summary": {
-      "maxLength": 3000,
+    "decisions_referenced": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Decisions Referenced",
+      "type": "array"
+    },
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Risks",
+      "type": "array"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "schema_name": {
+      "const": "project_brief_artifact",
+      "default": "project_brief_artifact",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "problem_statement": {
+      "maxLength": 2400,
       "minLength": 12,
-      "title": "Summary",
+      "title": "Problem Statement",
       "type": "string"
     },
     "target_users": {
@@ -201,17 +179,39 @@
       "title": "Target Users",
       "type": "array"
     },
-    "title": {
-      "maxLength": 180,
-      "minLength": 3,
-      "title": "Title",
-      "type": "string"
-    },
     "value_proposition": {
       "maxLength": 2000,
       "minLength": 12,
       "title": "Value Proposition",
       "type": "string"
+    },
+    "product_hypothesis": {
+      "maxLength": 2000,
+      "minLength": 12,
+      "title": "Product Hypothesis",
+      "type": "string"
+    },
+    "mvp_summary": {
+      "maxLength": 2000,
+      "minLength": 12,
+      "title": "Mvp Summary",
+      "type": "string"
+    },
+    "key_technical_assumptions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Key Technical Assumptions",
+      "type": "array"
+    },
+    "key_decisions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Key Decisions",
+      "type": "array"
     }
   },
   "required": [

@@ -3,6 +3,53 @@
     "ArtifactSourceRef": {
       "additionalProperties": false,
       "properties": {
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        },
         "content_hash": {
           "maxLength": 128,
           "minLength": 8,
@@ -22,40 +69,6 @@
           "default": null,
           "title": "Label"
         },
-        "output_contract": {
-          "anyOf": [
-            {
-              "maxLength": 120,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Output Contract"
-        },
-        "source_id": {
-          "maxLength": 120,
-          "minLength": 2,
-          "title": "Source Id",
-          "type": "string"
-        },
-        "source_type": {
-          "enum": [
-            "work_session",
-            "agent_session",
-            "decision",
-            "role_snapshot",
-            "goal",
-            "artifact",
-            "discussion",
-            "context_pack",
-            "workflow_action"
-          ],
-          "title": "Source Type",
-          "type": "string"
-        },
         "summary": {
           "anyOf": [
             {
@@ -68,19 +81,6 @@
           ],
           "default": null,
           "title": "Summary"
-        },
-        "validation_status": {
-          "anyOf": [
-            {
-              "maxLength": 32,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Validation Status"
         }
       },
       "required": [
@@ -94,10 +94,9 @@
   },
   "additionalProperties": false,
   "properties": {
-    "artifact_type": {
-      "const": "test_strategy_draft",
-      "default": "test_strategy_draft",
-      "title": "Artifact Type",
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
       "type": "string"
     },
     "contract_version": {
@@ -105,20 +104,30 @@
       "title": "Contract Version",
       "type": "string"
     },
-    "dashboard_verification": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 12,
-      "title": "Dashboard Verification",
-      "type": "array"
+    "artifact_type": {
+      "const": "test_strategy_draft",
+      "default": "test_strategy_draft",
+      "title": "Artifact Type",
+      "type": "string"
     },
-    "data_and_migration_checks": {
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 3000,
+      "minLength": 12,
+      "title": "Summary",
+      "type": "string"
+    },
+    "source_refs": {
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/ArtifactSourceRef"
       },
-      "maxItems": 12,
-      "title": "Data And Migration Checks",
+      "maxItems": 32,
+      "title": "Source Refs",
       "type": "array"
     },
     "decisions_referenced": {
@@ -128,49 +137,6 @@
       "maxItems": 20,
       "title": "Decisions Referenced",
       "type": "array"
-    },
-    "e2e_test_scope": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 12,
-      "title": "E2E Test Scope",
-      "type": "array"
-    },
-    "generated_at": {
-      "format": "date-time",
-      "title": "Generated At",
-      "type": "string"
-    },
-    "integration_test_scope": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 12,
-      "title": "Integration Test Scope",
-      "type": "array"
-    },
-    "known_gaps": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 12,
-      "title": "Known Gaps",
-      "type": "array"
-    },
-    "manual_real_openrouter_validation": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 12,
-      "title": "Manual Real Openrouter Validation",
-      "type": "array"
-    },
-    "mocked_openrouter_strategy": {
-      "maxLength": 1600,
-      "minLength": 12,
-      "title": "Mocked Openrouter Strategy",
-      "type": "string"
     },
     "open_questions": {
       "items": {
@@ -188,29 +154,15 @@
       "title": "Risks",
       "type": "array"
     },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
     "schema_name": {
       "const": "test_strategy_draft_artifact",
       "default": "test_strategy_draft_artifact",
       "title": "Schema Name",
-      "type": "string"
-    },
-    "schema_version": {
-      "default": "1.0",
-      "title": "Schema Version",
-      "type": "string"
-    },
-    "source_refs": {
-      "items": {
-        "$ref": "#/$defs/ArtifactSourceRef"
-      },
-      "maxItems": 32,
-      "title": "Source Refs",
-      "type": "array"
-    },
-    "summary": {
-      "maxLength": 3000,
-      "minLength": 12,
-      "title": "Summary",
       "type": "string"
     },
     "test_goals": {
@@ -221,18 +173,66 @@
       "title": "Test Goals",
       "type": "array"
     },
-    "title": {
-      "maxLength": 180,
-      "minLength": 3,
-      "title": "Title",
-      "type": "string"
-    },
     "unit_test_scope": {
       "items": {
         "type": "string"
       },
       "maxItems": 12,
       "title": "Unit Test Scope",
+      "type": "array"
+    },
+    "integration_test_scope": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Integration Test Scope",
+      "type": "array"
+    },
+    "e2e_test_scope": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "E2E Test Scope",
+      "type": "array"
+    },
+    "mocked_openrouter_strategy": {
+      "maxLength": 1600,
+      "minLength": 12,
+      "title": "Mocked Openrouter Strategy",
+      "type": "string"
+    },
+    "manual_real_openrouter_validation": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Manual Real Openrouter Validation",
+      "type": "array"
+    },
+    "dashboard_verification": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Dashboard Verification",
+      "type": "array"
+    },
+    "data_and_migration_checks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Data And Migration Checks",
+      "type": "array"
+    },
+    "known_gaps": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Known Gaps",
       "type": "array"
     }
   },

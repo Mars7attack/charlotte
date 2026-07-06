@@ -68,12 +68,7 @@ class ArtifactRevisionService:
         workflow_action: WorkflowAction,
         revision_payload: dict[str, Any],
     ) -> ArtifactRevisionResult:
-        artifact_key = str(
-            revision_payload.get("target_artifact_key")
-            or revision_payload.get("artifact_key")
-            or goal.validation_criteria.get("phase04_artifact", {}).get("artifact_key")
-            or ""
-        ).strip()
+        artifact_key = self._resolve_artifact_key(goal=goal, revision_payload=revision_payload)
         if not artifact_key:
             raise RuntimeError("Artifact revision requires a target_artifact_key.")
         spec = artifact_spec_by_key(artifact_key)
@@ -294,6 +289,28 @@ class ArtifactRevisionService:
             source_hash=bundle.source_hash,
             skipped=False,
         )
+
+    def _resolve_artifact_key(self, *, goal: Goal, revision_payload: dict[str, Any]) -> str:
+        artifact_key = str(revision_payload.get("target_artifact_key") or revision_payload.get("artifact_key") or "").strip()
+        if artifact_key:
+            return artifact_key
+
+        revision_requests = revision_payload.get("artifact_revision_requests")
+        if isinstance(revision_requests, list):
+            for request in revision_requests:
+                if not isinstance(request, dict):
+                    continue
+                artifact_key = str(request.get("target_artifact_key") or "").strip()
+                if artifact_key:
+                    return artifact_key
+
+        for key in ("phase06_artifact", "phase04_artifact"):
+            payload = goal.validation_criteria.get(key)
+            if isinstance(payload, dict):
+                artifact_key = str(payload.get("artifact_key") or "").strip()
+                if artifact_key:
+                    return artifact_key
+        return ""
 
     def _create_review_followup_trigger(
         self,

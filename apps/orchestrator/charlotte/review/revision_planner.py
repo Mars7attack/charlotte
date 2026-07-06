@@ -16,6 +16,10 @@ class RevisionPlanner:
         if signal != "needs_revision":
             return []
 
+        review_kind = str(review_report.get("review_kind") or "").strip()
+        if review_kind == "cross_artifact_consistency_review":
+            return []
+
         sources = review_report.get("reviewed_sources")
         if not isinstance(sources, list):
             return []

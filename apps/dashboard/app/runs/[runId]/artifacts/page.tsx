@@ -35,6 +35,8 @@ type ArtifactVersionView = {
   validationStatus?: string | null;
   validationErrors?: unknown;
   structuredPayload?: unknown;
+  readinessPayload?: unknown;
+  gapPayload?: unknown;
   reviewSignals: Array<{
     id: string;
     qualitySignal?: string | null;
@@ -114,6 +116,8 @@ function normalizeArtifactVersion(version: {
     validationStatus: version.validationStatus,
     validationErrors: version.validationErrors,
     structuredPayload: version.structuredPayload,
+    readinessPayload: (version as { readinessPayload?: Prisma.JsonValue | null }).readinessPayload,
+    gapPayload: (version as { gapPayload?: Prisma.JsonValue | null }).gapPayload,
     reviewSignals:
       version.reviewSessions?.map((session) => ({
         id: session.id,
@@ -134,6 +138,7 @@ function normalizeArtifactVersion(version: {
 export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
   const { runId } = await params;
   const [run, artifacts] = await Promise.all([getRunDetail(runId), getRunArtifacts(runId)]);
+  const v1ArtifactCount = artifacts.filter((artifact) => artifact.artifactFamily === "v1").length;
 
   if (!run) {
     notFound();
@@ -149,10 +154,11 @@ export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
           <p className="text-xs uppercase tracking-[0.28em] text-amber-200">Artifacts</p>
           <h1 className="text-3xl font-semibold text-white">{run.title}</h1>
           <p className="max-w-3xl text-sm leading-7 text-slate-300">
-            Livrables Product/Tech versionnes, sources tracees et lecture markdown par version.
+            Livrables versionnes, y compris les artifacts V1, leurs readiness states, gaps explicites et la lecture markdown par version.
           </p>
           <div className="flex flex-wrap gap-3 text-sm text-slate-300">
             <span>{formatInteger(artifacts.length)} artifact(s)</span>
+            <span>{formatInteger(v1ArtifactCount)} artifact(s) V1</span>
             <span>
               {formatInteger(
                 artifacts.reduce((total, artifact) => total + artifact.versions.length, 0),
@@ -192,6 +198,8 @@ export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
                   <StatusPill label={artifact.artifactKey} />
                   <StatusPill label={artifact.status} />
                   <StatusPill label={artifact.artifactType} />
+                  {artifact.artifactFamily ? <StatusPill label={artifact.artifactFamily} /> : null}
+                  {artifact.canonicalKey ? <StatusPill label={artifact.canonicalKey} /> : null}
                 </div>
                 <div>
                   <h2 className="text-2xl font-semibold text-white">{artifact.name}</h2>
@@ -202,6 +210,18 @@ export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
               </div>
               <div className="rounded-[24px] border border-white/10 bg-white/5 px-5 py-4 text-sm text-slate-300">
                 <div>Current version: {artifact.currentVersion ? `v${artifact.currentVersion.versionNumber}` : "n/a"}</div>
+                <div>
+                  Readiness:{" "}
+                  {artifact.currentVersion &&
+                  artifact.currentVersion.readinessPayload &&
+                  typeof artifact.currentVersion.readinessPayload === "object" &&
+                  !Array.isArray(artifact.currentVersion.readinessPayload)
+                    ? String(
+                        (artifact.currentVersion.readinessPayload as { readiness_status?: string })
+                          .readiness_status ?? "n/a",
+                      )
+                    : "n/a"}
+                </div>
                 <div>Goal: {artifact.goalId ?? "n/a"}</div>
                 <div>Workflow action: {artifact.workflowActionId ?? "n/a"}</div>
               </div>

@@ -3,6 +3,53 @@
     "ArtifactSourceRef": {
       "additionalProperties": false,
       "properties": {
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        },
         "content_hash": {
           "maxLength": 128,
           "minLength": 8,
@@ -22,40 +69,6 @@
           "default": null,
           "title": "Label"
         },
-        "output_contract": {
-          "anyOf": [
-            {
-              "maxLength": 120,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Output Contract"
-        },
-        "source_id": {
-          "maxLength": 120,
-          "minLength": 2,
-          "title": "Source Id",
-          "type": "string"
-        },
-        "source_type": {
-          "enum": [
-            "work_session",
-            "agent_session",
-            "decision",
-            "role_snapshot",
-            "goal",
-            "artifact",
-            "discussion",
-            "context_pack",
-            "workflow_action"
-          ],
-          "title": "Source Type",
-          "type": "string"
-        },
         "summary": {
           "anyOf": [
             {
@@ -68,19 +81,6 @@
           ],
           "default": null,
           "title": "Summary"
-        },
-        "validation_status": {
-          "anyOf": [
-            {
-              "maxLength": 32,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Validation Status"
         }
       },
       "required": [
@@ -94,9 +94,31 @@
   },
   "additionalProperties": false,
   "properties": {
+    "schema_name": {
+      "const": "quality_signal",
+      "default": "quality_signal",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "phase05.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
     "contract_version": {
       "default": "1.0",
       "title": "Contract Version",
+      "type": "string"
+    },
+    "signal": {
+      "enum": [
+        "ok",
+        "minor_issues",
+        "needs_revision",
+        "needs_arbitration",
+        "blocked"
+      ],
+      "title": "Signal",
       "type": "string"
     },
     "dimension": {
@@ -112,15 +134,21 @@
       "default": null,
       "title": "Dimension"
     },
-    "schema_name": {
-      "const": "quality_signal",
-      "default": "quality_signal",
-      "title": "Schema Name",
+    "severity": {
+      "default": "medium",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "Severity",
       "type": "string"
     },
-    "schema_version": {
-      "default": "phase05.v1",
-      "title": "Schema Version",
+    "summary": {
+      "maxLength": 600,
+      "minLength": 8,
+      "title": "Summary",
       "type": "string"
     },
     "score": {
@@ -154,28 +182,6 @@
       "default": null,
       "title": "Score Band"
     },
-    "severity": {
-      "default": "medium",
-      "enum": [
-        "low",
-        "medium",
-        "high",
-        "critical"
-      ],
-      "title": "Severity",
-      "type": "string"
-    },
-    "signal": {
-      "enum": [
-        "ok",
-        "minor_issues",
-        "needs_revision",
-        "needs_arbitration",
-        "blocked"
-      ],
-      "title": "Signal",
-      "type": "string"
-    },
     "source_refs": {
       "items": {
         "$ref": "#/$defs/ArtifactSourceRef"
@@ -183,12 +189,6 @@
       "maxItems": 12,
       "title": "Source Refs",
       "type": "array"
-    },
-    "summary": {
-      "maxLength": 600,
-      "minLength": 8,
-      "title": "Summary",
-      "type": "string"
     }
   },
   "required": [

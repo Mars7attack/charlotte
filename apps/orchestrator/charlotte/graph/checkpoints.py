@@ -57,6 +57,8 @@ class GraphCheckpointManager:
             try:
                 result = handler(state)
             except Exception as exc:
+                if not self.session.is_active:
+                    self.session.rollback()
                 self._create_checkpoint(
                     run_id=run_id,
                     graph_name=graph_name,
@@ -91,15 +93,25 @@ class GraphCheckpointManager:
         return wrapped
 
     def latest_resume_target(self, *, run_id: str, graph_name: str) -> ResumeTarget | None:
+        latest_sequence = select(func.max(GraphCheckpoint.sequence_number)).where(
+            GraphCheckpoint.run_id == run_id,
+            GraphCheckpoint.graph_name == graph_name,
+        )
         checkpoint = self.session.scalar(
             select(GraphCheckpoint)
-            .where(GraphCheckpoint.run_id == run_id, GraphCheckpoint.graph_name == graph_name)
-            .order_by(GraphCheckpoint.sequence_number.desc(), GraphCheckpoint.created_at.desc())
+            .where(
+                GraphCheckpoint.run_id == run_id,
+                GraphCheckpoint.graph_name == graph_name,
+                GraphCheckpoint.sequence_number == latest_sequence.scalar_subquery(),
+            )
+            .with_for_update(skip_locked=True)
         )
         if checkpoint is None:
             return None
 
         if checkpoint.resume_node_name == GRAPH_END_NODE and checkpoint.checkpoint_status == GraphCheckpointStatus.COMPLETED:
+            return None
+        if checkpoint.consumed_at is not None:
             return None
 
         resume_node_name = checkpoint.resume_node_name

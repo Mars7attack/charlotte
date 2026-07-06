@@ -65,6 +65,12 @@ export default async function TimelinePage({ params }: TimelinePageProps) {
         triggers={run.triggers}
         workflowActions={run.workflowActions}
         decisions={run.decisions}
+        workSessions={run.workSessions}
+        artifacts={run.artifacts}
+        reviewSessions={run.agentSessions.filter((session) => {
+          const contract = session.outputContract?.toLowerCase();
+          return contract === "review_report" || Boolean(session.reviewKind) || Boolean(session.qualitySignal);
+        })}
       />
     </main>
   );

@@ -33,7 +33,7 @@ from charlotte.persistence.models import (
     ValidationStatus,
     WorkflowAction,
 )
-from charlotte.review.quality_signals import normalize_quality_signals
+from charlotte.review.quality_signals import normalize_quality_signals, normalize_revision_requests
 from charlotte.review.revision_planner import RevisionPlanner
 from charlotte.review.source_resolver import ReviewSourceResolver
 
@@ -263,7 +263,13 @@ class ReviewSupervisorService:
             },
         )
 
-        prompt_name = "artifact_quality_review.md" if artifact is not None else "cross_artifact_consistency_review.md"
+        if artifact is not None and (
+            review_kind == "v1_artifact_readiness_review"
+            or str(getattr(artifact, "artifact_family", "") or "") == "v1"
+        ):
+            prompt_name = "v1_artifact_readiness_review.md"
+        else:
+            prompt_name = "artifact_quality_review.md" if artifact is not None else "cross_artifact_consistency_review.md"
         prompt_path = self.repo_root / "packages" / "prompts" / "review" / prompt_name
         system_prompt = prompt_path.read_text(encoding="utf-8")
         try:
@@ -316,8 +322,12 @@ class ReviewSupervisorService:
         report["review_kind"] = review_kind
         report["reviewed_sources"] = bundle.source_ref_payloads()
         report["quality_signals"] = normalize_quality_signals(report)
-        if not report.get("artifact_revision_requests"):
-            report["artifact_revision_requests"] = self.revision_planner.revision_requests_from_review(report)
+        normalized_revision_requests = normalize_revision_requests(report)
+        report["artifact_revision_requests"] = (
+            normalized_revision_requests
+            if normalized_revision_requests
+            else self.revision_planner.revision_requests_from_review(report)
+        )
         report["needs_discussion"] = bool(report.get("needs_discussion")) or bool(report.get("contradictions"))
         report["needs_arbitration"] = bool(report.get("needs_arbitration")) or report.get("overall_signal") in {
             "needs_arbitration",
@@ -484,7 +494,7 @@ class ReviewSupervisorService:
                     "contradictions": contradictions,
                 },
             )
-        if review_report.get("artifact_revision_requests") or review_report.get("overall_signal") == "needs_revision":
+        if review_report.get("artifact_revision_requests"):
             self._create_trigger_if_missing(
                 run_id=run.id,
                 trigger_type=TriggerType.ARTIFACT_NEEDS_REVISION,

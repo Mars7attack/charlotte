@@ -552,3 +552,74 @@ def test_artifact_revision_creates_followup_review_trigger(db_session) -> None:
     assert trigger.status == TriggerStatus.OPEN
     assert trigger.payload["goal_id"] == goal.id
     assert trigger.payload["workflow_action_id"] == action.id
+
+
+def test_artifact_revision_resolves_target_key_from_revision_requests(db_session) -> None:
+    settings = get_settings()
+    event_store = EventStore(db_session)
+    goal_engine = GoalEngine(session=db_session, settings=settings, event_store=event_store)
+    registry = AgentRegistry(session=db_session, settings=settings, event_store=event_store)
+    registry.load_and_sync()
+
+    owner_agent = db_session.scalar(select(Agent).where(Agent.slug == "product_supervisor"))
+    assert owner_agent is not None
+
+    run = Run(
+        title="Phase 06 Revision Target Resolution",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Resolve artifact revision target key",
+        config={"phase": "06"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal = Goal(
+        run_id=run.id,
+        title="Artifact generation for 02 PRD",
+        description="Revise the PRD artifact.",
+        status=GoalStatus.NEEDS_REVIEW,
+        priority=GoalPriority.REQUIRED,
+        owner_agent_id=owner_agent.id,
+        participants=["product_supervisor", "review_supervisor"],
+        validation_criteria={
+            "phase06_artifact": {
+                "artifact_key": "02_prd",
+                "artifact_type": "prd",
+                "contract_name": "prd_artifact",
+                "owner_role": "product_supervisor",
+                "contract_version": "1.0",
+            }
+        },
+        blockers=[],
+        created_by="test",
+    )
+    db_session.add(goal)
+    db_session.commit()
+
+    service = ArtifactRevisionService(
+        session=db_session,
+        event_store=event_store,
+        context_broker=ContextBroker(db_session, event_store, SecondBrainStore(settings.second_brain_path)),
+        goal_engine=goal_engine,
+    )
+
+    assert (
+        service._resolve_artifact_key(
+            goal=goal,
+            revision_payload={
+                "artifact_revision_requests": [
+                    {
+                        "target_artifact_key": "03_tech_spec",
+                        "requested_changes": ["Add architecture diagrams."],
+                        "reason": "Tech spec is incomplete.",
+                        "severity": "high",
+                        "related_decision_ids": [],
+                        "source_refs": [],
+                    }
+                ]
+            },
+        )
+        == "03_tech_spec"
+    )
+    assert service._resolve_artifact_key(goal=goal, revision_payload={}) == "02_prd"

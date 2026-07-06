@@ -26,7 +26,13 @@ def test_agent_registry_loads_and_syncs_phase03_agents(db_session) -> None:
     definitions = registry.load_and_sync(run_id=run.id)
     db_session.commit()
 
-    assert {"project_director", "product_supervisor", "cto_supervisor", "review_supervisor"}.issubset(definitions)
+    assert {
+        "project_director",
+        "product_supervisor",
+        "cto_supervisor",
+        "review_supervisor",
+        "marketing_supervisor",
+    }.issubset(definitions)
     product_supervisor = db_session.scalar(select(Agent).where(Agent.slug == "product_supervisor"))
     assert product_supervisor is not None
     assert product_supervisor.is_active is True

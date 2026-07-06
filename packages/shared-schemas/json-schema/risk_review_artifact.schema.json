@@ -1,0 +1,350 @@
+{
+  "$defs": {
+    "V1ArtifactSourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        },
+        "content_hash": {
+          "maxLength": 128,
+          "minLength": 8,
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 180,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        }
+      },
+      "required": [
+        "source_type",
+        "source_id",
+        "content_hash"
+      ],
+      "title": "V1ArtifactSourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": "phase06.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "contract_version": {
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "artifact_key": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Artifact Key",
+      "type": "string"
+    },
+    "artifact_family": {
+      "default": "v1",
+      "enum": [
+        "phase04",
+        "v1",
+        "supporting"
+      ],
+      "title": "Artifact Family",
+      "type": "string"
+    },
+    "rendered_filename": {
+      "maxLength": 180,
+      "minLength": 8,
+      "title": "Rendered Filename",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 3200,
+      "minLength": 12,
+      "title": "Summary",
+      "type": "string"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/V1ArtifactSourceRef"
+      },
+      "maxItems": 48,
+      "title": "Source Refs",
+      "type": "array"
+    },
+    "source_hash": {
+      "maxLength": 128,
+      "minLength": 8,
+      "title": "Source Hash",
+      "type": "string"
+    },
+    "decisions_referenced": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Decisions Referenced",
+      "type": "array"
+    },
+    "assumptions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "known_gaps": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Known Gaps",
+      "type": "array"
+    },
+    "readiness_status": {
+      "enum": [
+        "draft",
+        "needs_review",
+        "reviewed",
+        "needs_revision",
+        "ready_for_finalization",
+        "blocked",
+        "failed",
+        "superseded"
+      ],
+      "title": "Readiness Status",
+      "type": "string"
+    },
+    "readiness_blockers": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Readiness Blockers",
+      "type": "array"
+    },
+    "generated_from_workflow_action_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Generated From Workflow Action Id"
+    },
+    "generated_from_context_pack_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Generated From Context Pack Id"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "schema_name": {
+      "const": "risk_review_artifact",
+      "default": "risk_review_artifact",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "artifact_type": {
+      "const": "risk_review",
+      "default": "risk_review",
+      "title": "Artifact Type",
+      "type": "string"
+    },
+    "product_risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Product Risks",
+      "type": "array"
+    },
+    "technical_risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Technical Risks",
+      "type": "array"
+    },
+    "marketing_risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Marketing Risks",
+      "type": "array"
+    },
+    "execution_risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Execution Risks",
+      "type": "array"
+    },
+    "cost_and_timing_risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Cost And Timing Risks",
+      "type": "array"
+    },
+    "quality_risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Quality Risks",
+      "type": "array"
+    },
+    "unresolved_contradictions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Unresolved Contradictions",
+      "type": "array"
+    },
+    "severity": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Severity",
+      "type": "array"
+    },
+    "mitigation_options": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Mitigation Options",
+      "type": "array"
+    },
+    "owner_or_recommended_owner": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Owner Or Recommended Owner",
+      "type": "array"
+    },
+    "escalation_needs": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Escalation Needs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "artifact_key",
+    "rendered_filename",
+    "title",
+    "summary",
+    "source_hash",
+    "readiness_status",
+    "generated_at"
+  ],
+  "title": "RiskReviewArtifact",
+  "type": "object"
+}

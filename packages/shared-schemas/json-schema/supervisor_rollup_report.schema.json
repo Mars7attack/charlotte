@@ -3,10 +3,10 @@
     "ArtifactCreated": {
       "additionalProperties": false,
       "properties": {
-        "description": {
-          "maxLength": 300,
-          "minLength": 3,
-          "title": "Description",
+        "name": {
+          "maxLength": 140,
+          "minLength": 2,
+          "title": "Name",
           "type": "string"
         },
         "kind": {
@@ -15,10 +15,10 @@
           "title": "Kind",
           "type": "string"
         },
-        "name": {
-          "maxLength": 140,
-          "minLength": 2,
-          "title": "Name",
+        "description": {
+          "maxLength": 300,
+          "minLength": 3,
+          "title": "Description",
           "type": "string"
         }
       },
@@ -33,17 +33,32 @@
     "DecisionPacket": {
       "additionalProperties": false,
       "properties": {
-        "alternatives_considered": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 6,
-          "title": "Alternatives Considered",
-          "type": "array"
+        "schema_name": {
+          "const": "decision_packet",
+          "default": "decision_packet",
+          "title": "Schema Name",
+          "type": "string"
+        },
+        "schema_version": {
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
         },
         "contract_version": {
           "default": "1.0",
           "title": "Contract Version",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 180,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 2000,
+          "minLength": 8,
+          "title": "Description",
           "type": "string"
         },
         "decision_type": {
@@ -60,11 +75,45 @@
           "title": "Decision Type",
           "type": "string"
         },
-        "description": {
-          "maxLength": 2000,
-          "minLength": 8,
-          "title": "Description",
+        "status": {
+          "default": "proposed",
+          "enum": [
+            "proposed",
+            "validated",
+            "rejected",
+            "superseded",
+            "deprecated"
+          ],
+          "title": "Status",
           "type": "string"
+        },
+        "owner": {
+          "maxLength": 120,
+          "minLength": 3,
+          "title": "Owner",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 3000,
+          "minLength": 8,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "alternatives_considered": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Alternatives Considered",
+          "type": "array"
+        },
+        "risks": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Risks",
+          "type": "array"
         },
         "impacted_artifacts": {
           "items": {
@@ -82,49 +131,6 @@
           "title": "Impacted Goals",
           "type": "array"
         },
-        "owner": {
-          "maxLength": 120,
-          "minLength": 3,
-          "title": "Owner",
-          "type": "string"
-        },
-        "rationale": {
-          "maxLength": 3000,
-          "minLength": 8,
-          "title": "Rationale",
-          "type": "string"
-        },
-        "risks": {
-          "items": {
-            "type": "string"
-          },
-          "maxItems": 10,
-          "title": "Risks",
-          "type": "array"
-        },
-        "schema_name": {
-          "const": "decision_packet",
-          "default": "decision_packet",
-          "title": "Schema Name",
-          "type": "string"
-        },
-        "schema_version": {
-          "default": "1.0",
-          "title": "Schema Version",
-          "type": "string"
-        },
-        "status": {
-          "default": "proposed",
-          "enum": [
-            "proposed",
-            "validated",
-            "rejected",
-            "superseded",
-            "deprecated"
-          ],
-          "title": "Status",
-          "type": "string"
-        },
         "supersedes_decision_id": {
           "anyOf": [
             {
@@ -136,12 +142,6 @@
           ],
           "default": null,
           "title": "Supersedes Decision Id"
-        },
-        "title": {
-          "maxLength": 180,
-          "minLength": 3,
-          "title": "Title",
-          "type": "string"
         }
       },
       "required": [
@@ -157,18 +157,24 @@
     "ReportFinding": {
       "additionalProperties": false,
       "properties": {
-        "confidence": {
-          "default": 0.7,
-          "maximum": 1.0,
-          "minimum": 0.0,
-          "title": "Confidence",
-          "type": "number"
+        "title": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
         },
         "detail": {
           "maxLength": 2000,
           "minLength": 8,
           "title": "Detail",
           "type": "string"
+        },
+        "confidence": {
+          "default": 0.7,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
         },
         "evidence": {
           "items": {
@@ -177,12 +183,6 @@
           "maxItems": 8,
           "title": "Evidence",
           "type": "array"
-        },
-        "title": {
-          "maxLength": 160,
-          "minLength": 3,
-          "title": "Title",
-          "type": "string"
         }
       },
       "required": [
@@ -195,6 +195,12 @@
     "SecondBrainCandidate": {
       "additionalProperties": false,
       "properties": {
+        "title": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Title",
+          "type": "string"
+        },
         "summary": {
           "maxLength": 600,
           "minLength": 8,
@@ -208,12 +214,6 @@
           "maxItems": 8,
           "title": "Tags",
           "type": "array"
-        },
-        "title": {
-          "maxLength": 160,
-          "minLength": 3,
-          "title": "Title",
-          "type": "string"
         }
       },
       "required": [
@@ -226,26 +226,55 @@
   },
   "additionalProperties": false,
   "properties": {
-    "artifacts_created": {
-      "items": {
-        "$ref": "#/$defs/ArtifactCreated"
-      },
-      "maxItems": 8,
-      "title": "Artifacts Created",
-      "type": "array"
+    "schema_name": {
+      "const": "supervisor_rollup_report",
+      "default": "supervisor_rollup_report",
+      "title": "Schema Name",
+      "type": "string"
     },
-    "blockers": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 8,
-      "title": "Blockers",
-      "type": "array"
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
     },
     "contract_version": {
       "default": "1.0",
       "title": "Contract Version",
       "type": "string"
+    },
+    "supervisor": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Supervisor",
+      "type": "string"
+    },
+    "phase": {
+      "maxLength": 80,
+      "minLength": 3,
+      "title": "Phase",
+      "type": "string"
+    },
+    "subagents_used": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 4,
+      "title": "Subagents Used",
+      "type": "array"
+    },
+    "synthesis": {
+      "maxLength": 4000,
+      "minLength": 12,
+      "title": "Synthesis",
+      "type": "string"
+    },
+    "validated_findings": {
+      "items": {
+        "$ref": "#/$defs/ReportFinding"
+      },
+      "maxItems": 10,
+      "title": "Validated Findings",
+      "type": "array"
     },
     "decisions_proposed": {
       "items": {
@@ -263,26 +292,6 @@
       "title": "Decisions To Arbitrate",
       "type": "array"
     },
-    "open_questions": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 8,
-      "title": "Open Questions",
-      "type": "array"
-    },
-    "phase": {
-      "maxLength": 80,
-      "minLength": 3,
-      "title": "Phase",
-      "type": "string"
-    },
-    "recommended_next_action": {
-      "maxLength": 120,
-      "minLength": 3,
-      "title": "Recommended Next Action",
-      "type": "string"
-    },
     "risks": {
       "items": {
         "type": "string"
@@ -291,16 +300,29 @@
       "title": "Risks",
       "type": "array"
     },
-    "schema_name": {
-      "const": "supervisor_rollup_report",
-      "default": "supervisor_rollup_report",
-      "title": "Schema Name",
-      "type": "string"
+    "blockers": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Blockers",
+      "type": "array"
     },
-    "schema_version": {
-      "default": "1.0",
-      "title": "Schema Version",
-      "type": "string"
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "artifacts_created": {
+      "items": {
+        "$ref": "#/$defs/ArtifactCreated"
+      },
+      "maxItems": 8,
+      "title": "Artifacts Created",
+      "type": "array"
     },
     "second_brain_candidates": {
       "items": {
@@ -310,33 +332,11 @@
       "title": "Second Brain Candidates",
       "type": "array"
     },
-    "subagents_used": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 4,
-      "title": "Subagents Used",
-      "type": "array"
-    },
-    "supervisor": {
+    "recommended_next_action": {
       "maxLength": 120,
       "minLength": 3,
-      "title": "Supervisor",
+      "title": "Recommended Next Action",
       "type": "string"
-    },
-    "synthesis": {
-      "maxLength": 4000,
-      "minLength": 12,
-      "title": "Synthesis",
-      "type": "string"
-    },
-    "validated_findings": {
-      "items": {
-        "$ref": "#/$defs/ReportFinding"
-      },
-      "maxItems": 10,
-      "title": "Validated Findings",
-      "type": "array"
     }
   },
   "required": [

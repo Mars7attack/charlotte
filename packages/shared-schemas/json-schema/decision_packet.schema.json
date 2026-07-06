@@ -1,17 +1,32 @@
 {
   "additionalProperties": false,
   "properties": {
-    "alternatives_considered": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 6,
-      "title": "Alternatives Considered",
-      "type": "array"
+    "schema_name": {
+      "const": "decision_packet",
+      "default": "decision_packet",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
     },
     "contract_version": {
       "default": "1.0",
       "title": "Contract Version",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
+    },
+    "description": {
+      "maxLength": 2000,
+      "minLength": 8,
+      "title": "Description",
       "type": "string"
     },
     "decision_type": {
@@ -28,11 +43,45 @@
       "title": "Decision Type",
       "type": "string"
     },
-    "description": {
-      "maxLength": 2000,
-      "minLength": 8,
-      "title": "Description",
+    "status": {
+      "default": "proposed",
+      "enum": [
+        "proposed",
+        "validated",
+        "rejected",
+        "superseded",
+        "deprecated"
+      ],
+      "title": "Status",
       "type": "string"
+    },
+    "owner": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Owner",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 3000,
+      "minLength": 8,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "alternatives_considered": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Alternatives Considered",
+      "type": "array"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Risks",
+      "type": "array"
     },
     "impacted_artifacts": {
       "items": {
@@ -50,49 +99,6 @@
       "title": "Impacted Goals",
       "type": "array"
     },
-    "owner": {
-      "maxLength": 120,
-      "minLength": 3,
-      "title": "Owner",
-      "type": "string"
-    },
-    "rationale": {
-      "maxLength": 3000,
-      "minLength": 8,
-      "title": "Rationale",
-      "type": "string"
-    },
-    "risks": {
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 10,
-      "title": "Risks",
-      "type": "array"
-    },
-    "schema_name": {
-      "const": "decision_packet",
-      "default": "decision_packet",
-      "title": "Schema Name",
-      "type": "string"
-    },
-    "schema_version": {
-      "default": "1.0",
-      "title": "Schema Version",
-      "type": "string"
-    },
-    "status": {
-      "default": "proposed",
-      "enum": [
-        "proposed",
-        "validated",
-        "rejected",
-        "superseded",
-        "deprecated"
-      ],
-      "title": "Status",
-      "type": "string"
-    },
     "supersedes_decision_id": {
       "anyOf": [
         {
@@ -104,12 +110,6 @@
       ],
       "default": null,
       "title": "Supersedes Decision Id"
-    },
-    "title": {
-      "maxLength": 180,
-      "minLength": 3,
-      "title": "Title",
-      "type": "string"
     }
   },
   "required": [

@@ -256,6 +256,12 @@ class ArtifactType(str, Enum):
     TECHNICAL_ARCHITECTURE_BRIEF = "technical_architecture_brief"
     TEST_STRATEGY_DRAFT = "test_strategy_draft"
     DECISION_LOG = "decision_log"
+    PRD = "prd"
+    TECH_SPEC = "tech_spec"
+    MARKETING_PLAN = "marketing_plan"
+    BACKLOG = "backlog"
+    RISK_REVIEW = "risk_review"
+    FINAL_REPORT_READINESS = "final_report_readiness"
 
 
 class ArtifactStatus(str, Enum):
@@ -263,6 +269,8 @@ class ArtifactStatus(str, Enum):
     NEEDS_REVIEW = "needs_review"
     REVIEWED = "reviewed"
     NEEDS_REVISION = "needs_revision"
+    READY_FOR_FINALIZATION = "ready_for_finalization"
+    BLOCKED = "blocked"
     SUPERSEDED = "superseded"
     FAILED = "failed"
 
@@ -304,6 +312,7 @@ class RoleSnapshotRole(str, Enum):
     PRODUCT_SUPERVISOR = "product_supervisor"
     CTO_SUPERVISOR = "cto_supervisor"
     REVIEW_SUPERVISOR = "review_supervisor"
+    MARKETING_SUPERVISOR = "marketing_supervisor"
     CONTROL_PLANE = "control_plane"
 
 
@@ -392,6 +401,7 @@ class AgentSession(Base):
         Index("ix_agent_sessions_validation_status", "validation_status"),
         Index("ix_agent_sessions_review_kind_quality_signal", "review_kind", "quality_signal"),
         Index("ix_agent_sessions_dedupe_key", "dedupe_key"),
+        Index("ix_agent_sessions_run_id_artifact_key", "run_id", "artifact_key"),
     )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
@@ -423,6 +433,8 @@ class AgentSession(Base):
     )
     source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    artifact_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_refs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
     output_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     validation_status: Mapped[ValidationStatus | None] = mapped_column(
         enum_type(ValidationStatus), nullable=True
@@ -773,6 +785,12 @@ class WorkSession(Base):
         UniqueConstraint("workflow_action_id", "session_type", name="uq_work_sessions_action_session_type"),
         Index("ix_work_sessions_run_id_status_created_at", "run_id", "status", "created_at"),
         Index("ix_work_sessions_run_id_domain_session_type", "run_id", "domain", "session_type"),
+        Index(
+            "ix_work_sessions_workflow_action_id_session_type_dedupe_key",
+            "workflow_action_id",
+            "session_type",
+            "dedupe_key",
+        ),
     )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
@@ -793,6 +811,8 @@ class WorkSession(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rollup_report: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    source_refs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
     run: Mapped[Run] = relationship(back_populates="work_sessions")
@@ -842,6 +862,8 @@ class Decision(Base):
     alternatives_considered: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
     arbitration_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    impacted_artifacts: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    impacted_goals: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
     supersedes_decision_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("decisions.id", ondelete="SET NULL"), nullable=True
     )
@@ -897,6 +919,8 @@ class Artifact(Base):
         UniqueConstraint("run_id", "artifact_key", name="uq_artifacts_run_key"),
         Index("ix_artifacts_run_id_artifact_type_status_created_at", "run_id", "artifact_type", "status", "created_at"),
         Index("ix_artifacts_run_id_goal_id", "run_id", "goal_id"),
+        Index("ix_artifacts_run_id_canonical_key", "run_id", "canonical_key"),
+        Index("ix_artifacts_run_id_artifact_family", "run_id", "artifact_family"),
         Index("ix_artifacts_current_version_id", "current_version_id"),
     )
 
@@ -909,6 +933,8 @@ class Artifact(Base):
     name: Mapped[str] = mapped_column(Text)
     artifact_key: Mapped[str] = mapped_column(Text)
     artifact_type: Mapped[ArtifactType] = mapped_column(enum_type(ArtifactType))
+    canonical_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    artifact_family: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[ArtifactStatus] = mapped_column(enum_type(ArtifactStatus))
     owner_agent_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
@@ -968,6 +994,8 @@ class ArtifactVersion(Base):
     validation_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     validation_status: Mapped[ValidationStatus | None] = mapped_column(enum_type(ValidationStatus), nullable=True)
     validation_errors: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    readiness_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    gap_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     created_by_agent_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )

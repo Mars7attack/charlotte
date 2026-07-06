@@ -55,6 +55,18 @@ routes:
       max_attempts_per_model: 2
       backoff_ms: 1000
       retriable_status_codes: [408, 409, 425, 429, 500, 502, 503, 504]
+  marketing_supervisor:
+    provider: openrouter
+    primary: openrouter/free
+    fallback: openai/gpt-oss-120b:free
+    temperature: 0.15
+    max_tokens: 900
+    timeout_seconds: 60
+    retry_policy:
+      allow_fallback: true
+      max_attempts_per_model: 2
+      backoff_ms: 1000
+      retriable_status_codes: [408, 409, 425, 429, 500, 502, 503, 504]
   product_scope_agent:
     provider: openrouter
     primary: openrouter/free

@@ -12,6 +12,7 @@ from charlotte.agents.registry import AgentRegistry
 from charlotte.agents.subagents.cto_architecture import CTOArchitectureSubagent
 from charlotte.agents.subagents.product_scope import ProductScopeSubagent
 from charlotte.agents.supervisors.cto import CTOSupervisorAgent, CTOSupervisorResult
+from charlotte.agents.supervisors.marketing import MarketingSupervisorAgent, MarketingSupervisorResult
 from charlotte.agents.supervisors.product import ProductSupervisorAgent, ProductSupervisorResult
 from charlotte.agents.supervisors.review import ReviewSupervisorAgent, ReviewSupervisorResult
 from charlotte.config.settings import Settings
@@ -84,19 +85,22 @@ class DomainSessionService:
         )
         self.product_supervisor = ProductSupervisorAgent(self.runner)
         self.cto_supervisor = CTOSupervisorAgent(self.runner)
+        self.marketing_supervisor = MarketingSupervisorAgent(self.runner)
         self.review_supervisor = ReviewSupervisorAgent(self.runner)
         self.product_scope_subagent = ProductScopeSubagent(self.runner)
         self.cto_architecture_subagent = CTOArchitectureSubagent(self.runner)
 
     def resolve_blueprint(self, goal: Goal) -> DomainWorkBlueprint:
         phase03 = goal.validation_criteria.get("phase03")
-        if not isinstance(phase03, dict):
-            raise RuntimeError(f"Goal {goal.id} is missing Phase 03 metadata.")
+        phase06 = goal.validation_criteria.get("phase06_work_session")
+        blueprint_payload = phase06 if isinstance(phase06, dict) else phase03
+        if not isinstance(blueprint_payload, dict):
+            raise RuntimeError(f"Goal {goal.id} is missing work-session metadata.")
         return DomainWorkBlueprint(
-            session_type=str(phase03.get("session_type") or "").strip(),
-            domain=str(phase03.get("domain") or "").strip(),
-            owner_role=str(phase03.get("owner_role") or "").strip(),
-            subagent_role=str(phase03.get("subagent_role") or "").strip() or None,
+            session_type=str(blueprint_payload.get("session_type") or "").strip(),
+            domain=str(blueprint_payload.get("domain") or "").strip(),
+            owner_role=str(blueprint_payload.get("owner_role") or "").strip(),
+            subagent_role=str(blueprint_payload.get("subagent_role") or "").strip() or None,
         )
 
     def run_domain_work_session(
@@ -178,6 +182,18 @@ class DomainSessionService:
                 session_type=blueprint.session_type,
             )
             role_snapshot_role = RoleSnapshotRole.CTO_SUPERVISOR
+        elif blueprint.owner_role == "marketing_supervisor":
+            result = self.marketing_supervisor.run(
+                run_id=run.id,
+                goal_id=goal.id,
+                work_session_id=work_session.id,
+                workflow_action_id=workflow_action_id,
+                context_pack_id=context_pack.id,
+                initial_prompt=run.initial_prompt,
+                context_pack_content=context_pack.content,
+                session_type=blueprint.session_type,
+            )
+            role_snapshot_role = RoleSnapshotRole.MARKETING_SUPERVISOR
         else:
             raise RuntimeError(f"Unsupported domain supervisor role: {blueprint.owner_role}")
 
@@ -267,7 +283,11 @@ class DomainSessionService:
         title = (
             f"Define MVP scope for {goal.title}"
             if domain == "product"
-            else f"Confirm technical baseline for {goal.title}"
+            else (
+                f"Confirm technical baseline for {goal.title}"
+                if domain == "cto"
+                else f"Clarify marketing direction for {goal.title}"
+            )
         )
         description = (
             synthesis[:1800]
@@ -279,8 +299,15 @@ class DomainSessionService:
             if synthesis
             else f"Validated rollup completed for {goal.title}. Next action: {recommended_next_action}"
         )
-        impacted_artifacts = ["product_scope_rollup"] if domain == "product" else ["technical_feasibility_rollup"]
-        decision_type = "product" if domain == "product" else "technical"
+        if domain == "product":
+            impacted_artifacts = ["product_scope_rollup"]
+            decision_type = "product"
+        elif domain == "cto":
+            impacted_artifacts = ["technical_feasibility_rollup"]
+            decision_type = "technical"
+        else:
+            impacted_artifacts = ["marketing_rollup"]
+            decision_type = "marketing"
         return [
             DecisionPacket(
                 title=title[:180],

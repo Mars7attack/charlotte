@@ -18,7 +18,7 @@ from charlotte.persistence.models import (
     Run,
     RunStatus,
 )
-from charlotte.workers.jobs import _invoke_run_graph
+from charlotte.workers.jobs import _invoke_run_graph, _maybe_schedule_continue_run, _run_graph_job
 
 
 def fake_chat_completion(self, **_: object) -> ChatCompletionResult:
@@ -315,6 +315,118 @@ def test_goal_control_plane_graph_keeps_run_running_when_paused(db_session, monk
     assert run.ended_at is None
     assert run.stop_reason == "iteration_limit_reached"
     assert any(event.event_type.value == "control_loop_paused" for event in run.events)
+
+
+def test_latest_resume_target_can_only_be_claimed_once(db_session) -> None:
+    settings = get_settings()
+    run = Run(
+        title="Resume Claim Once",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Claim checkpoint once",
+        config={"graph_mode": "goal_control_plane"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    checkpoint = GraphCheckpoint(
+        run_id=run.id,
+        graph_name="goal_control_plane_run",
+        node_name="finish_or_pause_control_loop",
+        resume_node_name="dispatch_next_action",
+        sequence_number=1,
+        checkpoint_status=GraphCheckpointStatus.COMPLETED,
+        state_payload={"run_id": run.id, "control_loop_reason": "iteration_limit_reached"},
+        error_payload=None,
+    )
+    db_session.add(checkpoint)
+    db_session.commit()
+
+    nodes = GoalControlPlaneNodes(session=db_session, settings=settings)
+    first = nodes.checkpoints.latest_resume_target(run_id=run.id, graph_name="goal_control_plane_run")
+    second = nodes.checkpoints.latest_resume_target(run_id=run.id, graph_name="goal_control_plane_run")
+    db_session.refresh(checkpoint)
+
+    assert first is not None
+    assert first.node_name == "dispatch_next_action"
+    assert second is None
+    assert checkpoint.consumed_at is not None
+
+
+def test_run_graph_job_auto_schedules_continue_run_after_iteration_limit(db_session, monkeypatch) -> None:
+    settings = get_settings()
+    scheduled: list[str] = []
+
+    original_load_yaml = settings.load_yaml
+
+    def fake_load_yaml(file_name: str):
+        payload = original_load_yaml(file_name)
+        if file_name == "autonomy.yaml":
+            return {
+                **payload,
+                "control_plane": {
+                    **payload.get("control_plane", {}),
+                    "enabled": True,
+                    "max_iterations": 1,
+                },
+            }
+        return payload
+
+    monkeypatch.setattr(settings.__class__, "load_yaml", lambda self, file_name: fake_load_yaml(file_name))
+    monkeypatch.setattr("charlotte.workers.jobs.settings", settings)
+    monkeypatch.setattr("charlotte.workers.jobs.continue_run.send", lambda run_id: scheduled.append(run_id))
+    monkeypatch.setattr("charlotte.llm.openrouter.OpenRouterClient.chat_completion", fake_chat_completion)
+
+    run = Run(
+        title="Auto Resume Schedule",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours en fiches de revision.",
+        mode="goal_control_plane",
+        status=RunStatus.CREATED,
+        global_goal="Drive a control plane run",
+        config={"graph_mode": "goal_control_plane"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal = Goal(
+        run_id=run.id,
+        title="Global goal",
+        description="Goal",
+        status=GoalStatus.NOT_STARTED,
+        priority=GoalPriority.REQUIRED,
+        participants=["project_director"],
+        validation_criteria={},
+        blockers=[],
+        created_by="test",
+    )
+    db_session.add(goal)
+    db_session.commit()
+
+    _run_graph_job(run.id)
+    db_session.refresh(run)
+
+    assert run.status == RunStatus.RUNNING
+    assert run.stop_reason == "iteration_limit_reached"
+    assert scheduled == [run.id]
+
+
+def test_auto_resume_is_not_scheduled_for_non_iteration_pauses(db_session, monkeypatch) -> None:
+    scheduled: list[str] = []
+    monkeypatch.setattr("charlotte.workers.jobs.continue_run.send", lambda run_id: scheduled.append(run_id))
+
+    run = Run(
+        title="Do Not Auto Resume",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Pause should not auto resume",
+        config={"graph_mode": "goal_control_plane"},
+        stop_reason="failed_actions_present",
+    )
+    db_session.add(run)
+    db_session.commit()
+
+    assert _maybe_schedule_continue_run(run.id) is False
+    assert scheduled == []
 
 
 def test_continue_run_resumes_from_checkpoint_without_replaying_llm(db_session, monkeypatch) -> None:

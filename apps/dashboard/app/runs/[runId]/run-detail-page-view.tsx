@@ -120,6 +120,8 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
       (version) => version.revisedFromVersionId || version.revisionReason || version.revisionRequest,
     ),
   );
+  const marketingSessionsCount = run.workSessions.filter((workSession) => workSession.domain === "marketing").length;
+  const v1ArtifactCount = run.artifacts.filter((artifact) => artifact.artifactFamily === "v1").length;
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-8 px-6 py-10 lg:px-10">
@@ -213,7 +215,7 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
             <MetricCard
               label="Artifacts"
               value={formatInteger(run.artifacts.length)}
-              hint={`${formatInteger(run.artifacts.reduce((total, artifact) => total + artifact.versions.length, 0))} versions`}
+              hint={`${formatInteger(v1ArtifactCount)} V1 · ${formatInteger(run.artifacts.reduce((total, artifact) => total + artifact.versions.length, 0))} versions`}
             />
             <MetricCard
               label="Agent Sessions"
@@ -229,6 +231,11 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               label="Reviews"
               value={formatInteger(reviewSessions.length)}
               hint={`${formatInteger(arbitrationSessions.length)} arbitrations`}
+            />
+            <MetricCard
+              label="Marketing"
+              value={formatInteger(marketingSessionsCount)}
+              hint="work sessions"
             />
             <MetricCard
               label="Discussions"
@@ -283,6 +290,9 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
             triggers={run.triggers}
             workflowActions={run.workflowActions}
             decisions={run.decisions}
+            workSessions={run.workSessions}
+            artifacts={run.artifacts}
+            reviewSessions={reviewSessions}
           />
         </article>
 

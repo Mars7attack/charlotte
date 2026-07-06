@@ -38,8 +38,8 @@ export default async function ReviewsPage({ params }: ReviewsPageProps) {
             </p>
             <h1 className="mt-2 text-3xl font-semibold text-white">{run.title}</h1>
             <p className="mt-2 max-w-3xl text-sm leading-7 text-slate-300">
-              Boucle qualite Phase 05: reviews structurees, quality signals, contradictions,
-              demandes de revision et arbitrages Project Director.
+              Boucle qualite et readiness: reviews structurees, quality signals, contradictions,
+              demandes de revision et arbitrages Project Director sur les artifacts et livrables V1.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 text-sm text-slate-300">
