@@ -93,8 +93,25 @@ class EventType(str, Enum):
     CAPABILITY_GRANT_CREATED = "capability_grant_created"
     SANDBOX_COMMAND_EXECUTED = "sandbox_command_executed"
     KNOWLEDGE_ATOM_CREATED = "knowledge_atom_created"
+    KNOWLEDGE_ATOM_CANDIDATE_CREATED = "knowledge_atom_candidate_created"
+    KNOWLEDGE_ATOM_ACCEPTED = "knowledge_atom_accepted"
+    KNOWLEDGE_ATOM_SKIPPED = "knowledge_atom_skipped"
+    SECOND_BRAIN_BOOT_CONTEXT_CREATED = "second_brain_boot_context_created"
+    SECOND_BRAIN_SEARCH_EXECUTED = "second_brain_search_executed"
+    SECOND_BRAIN_UPDATE_REQUESTED = "second_brain_update_requested"
     SECOND_BRAIN_UPDATE_CREATED = "second_brain_update_created"
     SECOND_BRAIN_UPDATE_SKIPPED = "second_brain_update_skipped"
+    SECOND_BRAIN_UPDATE_STARTED = "second_brain_update_started"
+    SECOND_BRAIN_UPDATE_COMPLETED = "second_brain_update_completed"
+    SECOND_BRAIN_UPDATE_FAILED = "second_brain_update_failed"
+    SECOND_BRAIN_NOTE_WRITTEN = "second_brain_note_written"
+    SECOND_BRAIN_NOTE_UPDATED = "second_brain_note_updated"
+    SECOND_BRAIN_LINK_CREATED = "second_brain_link_created"
+    SECOND_BRAIN_MOC_UPDATED = "second_brain_moc_updated"
+    SECOND_BRAIN_REFLECT_STARTED = "second_brain_reflect_started"
+    SECOND_BRAIN_REFLECT_COMPLETED = "second_brain_reflect_completed"
+    SECOND_BRAIN_REFLECT_SKIPPED = "second_brain_reflect_skipped"
+    SECOND_BRAIN_REFLECT_FAILED = "second_brain_reflect_failed"
     TRIGGER_CREATED = "trigger_created"
     TRIGGER_RESOLVED = "trigger_resolved"
     WORKFLOW_ACTION_CREATED = "workflow_action_created"
@@ -131,6 +148,17 @@ class EventType(str, Enum):
     DISCUSSION_ROUND_STARTED = "discussion_round_started"
     DISCUSSION_ROUND_COMPLETED = "discussion_round_completed"
     DISCUSSION_COMPLETED = "discussion_completed"
+    CONTEXT_COMPRESSION_REQUESTED = "context_compression_requested"
+    CONTEXT_COMPRESSION_STARTED = "context_compression_started"
+    CONTEXT_COMPRESSION_COMPLETED = "context_compression_completed"
+    CONTEXT_COMPRESSION_SKIPPED = "context_compression_skipped"
+    CONTEXT_COMPRESSION_FAILED = "context_compression_failed"
+    STATE_DIGEST_CREATED = "state_digest_created"
+    STATE_DIGEST_SUPERSEDED = "state_digest_superseded"
+    ROLE_SNAPSHOT_SUPERSEDED = "role_snapshot_superseded"
+    WORK_SESSION_SUMMARY_CREATED = "work_session_summary_created"
+    DISCUSSION_SUMMARY_CREATED = "discussion_summary_created"
+    ARTIFACT_SUMMARY_CREATED = "artifact_summary_created"
     DECISION_ARBITRATION_REQUESTED = "decision_arbitration_requested"
     DECISION_ARBITRATION_STARTED = "decision_arbitration_started"
     DECISION_ARBITRATION_COMPLETED = "decision_arbitration_completed"
@@ -142,6 +170,14 @@ class EventType(str, Enum):
     ARTIFACT_REVISION_COMPLETED = "artifact_revision_completed"
     ARTIFACT_REVISION_SKIPPED = "artifact_revision_skipped"
     TOOL_CALLED = "tool_called"
+    SANDBOX_SESSION_CREATED = "sandbox_session_created"
+    SANDBOX_SNAPSHOT_CREATED = "sandbox_snapshot_created"
+    SANDBOX_ARTIFACT_CREATED = "sandbox_artifact_created"
+    REPO_EXPLORATION_STARTED = "repo_exploration_started"
+    REPO_EXPLORATION_COMPLETED = "repo_exploration_completed"
+    PROTOTYPE_TASK_STARTED = "prototype_task_started"
+    PROTOTYPE_TASK_COMPLETED = "prototype_task_completed"
+    GITHUB_OPERATION_COMPLETED = "github_operation_completed"
     CONTROL_LOOP_COMPLETED = "control_loop_completed"
     CONTROL_LOOP_PAUSED = "control_loop_paused"
     METRICS_SNAPSHOT_CREATED = "metrics_snapshot_created"
@@ -177,6 +213,8 @@ class SandboxSessionStatus(str, Enum):
 class SandboxCommandStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
+    TIMED_OUT = "timed_out"
+    DENIED = "denied"
 
 
 class CapabilityGrantStatus(str, Enum):
@@ -197,7 +235,13 @@ class KnowledgeAtomType(str, Enum):
 class KnowledgeAtomStatus(str, Enum):
     CANDIDATE = "candidate"
     CURATED = "curated"
+    ACCEPTED = "accepted"
+    WRITTEN = "written"
+    DUPLICATE = "duplicate"
+    SKIPPED = "skipped"
+    SUPERSEDED = "superseded"
     REJECTED = "rejected"
+    FAILED = "failed"
 
 
 class SecondBrainUpdateStatus(str, Enum):
@@ -211,6 +255,23 @@ class TriggerType(str, Enum):
     GOAL_READY_FOR_REVIEW = "goal_ready_for_review"
     GOAL_NEEDS_ARBITRATION = "goal_needs_arbitration"
     DECISION_PROPOSED = "decision_proposed"
+    WORK_SESSION_COMPLETED = "work_session_completed"
+    DECISION_VALIDATED = "decision_validated"
+    DECISION_SUPERSEDED = "decision_superseded"
+    ARTIFACT_VERSION_CREATED = "artifact_version_created"
+    REVIEW_REPORT_CREATED = "review_report_created"
+    DISCUSSION_COMPLETED = "discussion_completed"
+    ARBITRATION_COMPLETED = "arbitration_completed"
+    FINAL_REPORT_READINESS_CREATED = "final_report_readiness_created"
+    SECOND_BRAIN_UPDATE_REQUESTED = "second_brain_update_requested"
+    CONTEXT_COMPRESSION_REQUESTED = "context_compression_requested"
+    CONTEXT_BUDGET_PRESSURE = "context_budget_pressure"
+    GOAL_NEEDS_REPO_CONTEXT = "goal_needs_repo_context"
+    GOAL_NEEDS_PR_CONTEXT = "goal_needs_pr_context"
+    TECHNICAL_UNKNOWN_REQUIRES_PROTOTYPE = "technical_unknown_requires_prototype"
+    PROTOTYPE_COMPLETED = "prototype_completed"
+    PROTOTYPE_FAILED = "prototype_failed"
+    REPO_EXPLORATION_COMPLETED = "repo_exploration_completed"
     CONTRADICTION_DETECTED = "contradiction_detected"
     QUALITY_SCORE_BELOW_THRESHOLD = "quality_score_below_threshold"
     DECISION_NEEDS_ARBITRATION = "decision_needs_arbitration"
@@ -320,6 +381,8 @@ class ToolCallStatus(str, Enum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    SKIPPED = "skipped"
+    DENIED = "denied"
 
 
 class GraphCheckpointStatus(str, Enum):
@@ -354,9 +417,14 @@ class Run(Base):
     model_calls: Mapped[list["ModelCall"]] = relationship(back_populates="run")
     metrics_snapshots: Mapped[list["MetricsSnapshot"]] = relationship(back_populates="run")
     sandbox_sessions: Mapped[list["SandboxSession"]] = relationship(back_populates="run")
+    sandbox_artifacts: Mapped[list["SandboxArtifact"]] = relationship(back_populates="run")
     capability_grants: Mapped[list["CapabilityGrant"]] = relationship(back_populates="run")
+    repo_tasks: Mapped[list["RepoTask"]] = relationship(back_populates="run")
     knowledge_atoms: Mapped[list["KnowledgeAtom"]] = relationship(back_populates="run")
     second_brain_updates: Mapped[list["SecondBrainUpdate"]] = relationship(back_populates="run")
+    second_brain_notes: Mapped[list["SecondBrainNote"]] = relationship(back_populates="run")
+    second_brain_links: Mapped[list["SecondBrainLink"]] = relationship(back_populates="run")
+    state_digests: Mapped[list["StateDigest"]] = relationship(back_populates="run")
     agent_sessions: Mapped[list["AgentSession"]] = relationship(back_populates="run")
     triggers: Mapped[list["Trigger"]] = relationship(back_populates="run")
     workflow_actions: Mapped[list["WorkflowAction"]] = relationship(back_populates="run")
@@ -451,6 +519,7 @@ class AgentSession(Base):
     context_pack: Mapped["ContextPack | None"] = relationship(back_populates="agent_sessions")
     model_calls: Mapped[list["ModelCall"]] = relationship(back_populates="agent_session")
     sandboxes: Mapped[list["SandboxSession"]] = relationship(back_populates="agent_session")
+    repo_tasks: Mapped[list["RepoTask"]] = relationship(back_populates="agent_session")
     grants: Mapped[list["CapabilityGrant"]] = relationship(back_populates="agent_session")
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="agent_session")
     proposed_decisions: Mapped[list["Decision"]] = relationship(
@@ -515,6 +584,7 @@ class Goal(Base):
     decisions: Mapped[list["Decision"]] = relationship(back_populates="goal")
     artifacts: Mapped[list["Artifact"]] = relationship(back_populates="goal")
     discussions: Mapped[list["Discussion"]] = relationship(back_populates="goal")
+    sandbox_sessions: Mapped[list["SandboxSession"]] = relationship(back_populates="goal")
 
 
 class GoalStatusHistory(Base):
@@ -615,30 +685,57 @@ class MetricsSnapshot(Base):
 
 class SandboxSession(Base):
     __tablename__ = "sandbox_sessions"
+    __table_args__ = (
+        Index("ix_sandbox_sessions_run_id_status_started_at", "run_id", "status", "started_at"),
+        Index("ix_sandbox_sessions_workflow_action_id", "workflow_action_id"),
+        Index("ix_sandbox_sessions_goal_id", "goal_id"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    workflow_action_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
+    )
+    goal_id: Mapped[str | None] = mapped_column(UUIDColumn, ForeignKey("goals.id", ondelete="SET NULL"), nullable=True)
     agent_session_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("agent_sessions.id", ondelete="SET NULL"), nullable=True
     )
     provider: Mapped[str] = mapped_column(Text)
     status: Mapped[SandboxSessionStatus] = mapped_column(enum_type(SandboxSessionStatus))
     capabilities: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    workspace_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    artifacts_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    snapshot_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     config: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     run: Mapped[Run] = relationship(back_populates="sandbox_sessions")
+    workflow_action: Mapped["WorkflowAction | None"] = relationship(back_populates="sandbox_sessions")
+    goal: Mapped[Goal | None] = relationship(back_populates="sandbox_sessions")
     agent_session: Mapped[AgentSession | None] = relationship(back_populates="sandboxes")
     commands: Mapped[list["SandboxCommand"]] = relationship(back_populates="sandbox_session")
+    artifacts: Mapped[list["SandboxArtifact"]] = relationship(back_populates="sandbox_session")
+    tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="sandbox_session")
 
 
 class SandboxCommand(Base):
     __tablename__ = "sandbox_commands"
+    __table_args__ = (
+        Index("ix_sandbox_commands_sandbox_session_id_created_at", "sandbox_session_id", "created_at"),
+        Index("ix_sandbox_commands_tool_call_id", "tool_call_id"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     sandbox_session_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("sandbox_sessions.id", ondelete="CASCADE"))
+    tool_call_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("tool_calls.id", ondelete="SET NULL"), nullable=True
+    )
     command: Mapped[str] = mapped_column(Text)
+    cwd: Mapped[str | None] = mapped_column(Text, nullable=True)
+    timeout_ms: Mapped[int | None] = mapped_column(nullable=True)
+    env_summary: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     status: Mapped[SandboxCommandStatus] = mapped_column(enum_type(SandboxCommandStatus))
     exit_code: Mapped[int | None] = mapped_column(nullable=True)
     stdout_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -646,13 +743,21 @@ class SandboxCommand(Base):
     files_changed: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     artifacts_created: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
     sandbox_session: Mapped[SandboxSession] = relationship(back_populates="commands")
+    tool_call: Mapped["ToolCall | None"] = relationship(back_populates="sandbox_commands")
+    artifacts: Mapped[list["SandboxArtifact"]] = relationship(back_populates="sandbox_command")
 
 
 class CapabilityGrant(Base):
     __tablename__ = "capability_grants"
+    __table_args__ = (
+        Index("ix_capability_grants_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_capability_grants_workflow_action_id", "workflow_action_id"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
@@ -663,27 +768,103 @@ class CapabilityGrant(Base):
     requested_capabilities: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     granted_capabilities: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     denied_capabilities: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    preset: Mapped[str | None] = mapped_column(Text, nullable=True)
+    policy_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reason: Mapped[str] = mapped_column(Text)
     status: Mapped[CapabilityGrantStatus] = mapped_column(enum_type(CapabilityGrantStatus))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
     run: Mapped[Run] = relationship(back_populates="capability_grants")
     agent_session: Mapped[AgentSession | None] = relationship(back_populates="grants")
+    tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="capability_grant")
+
+
+class RepoTask(Base):
+    __tablename__ = "repo_tasks"
+    __table_args__ = (
+        Index("ix_repo_tasks_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_repo_tasks_workflow_action_id", "workflow_action_id"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    workflow_action_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("workflow_actions.id", ondelete="SET NULL"), nullable=True
+    )
+    agent_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("agent_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    target_type: Mapped[str] = mapped_column(Text)
+    target_ref: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    input_payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    report_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    files_inspected: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    diff_summary: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    github_pr_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="repo_tasks")
+    workflow_action: Mapped["WorkflowAction | None"] = relationship(back_populates="repo_tasks")
+    agent_session: Mapped[AgentSession | None] = relationship(back_populates="repo_tasks")
+
+
+class SandboxArtifact(Base):
+    __tablename__ = "sandbox_artifacts"
+    __table_args__ = (
+        Index("ix_sandbox_artifacts_run_id_created_at", "run_id", "created_at"),
+        Index("ix_sandbox_artifacts_sandbox_session_id", "sandbox_session_id"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    sandbox_session_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("sandbox_sessions.id", ondelete="CASCADE"))
+    sandbox_command_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("sandbox_commands.id", ondelete="SET NULL"), nullable=True
+    )
+    artifact_type: Mapped[str] = mapped_column(Text)
+    relative_path: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column()
+    content_hash: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="sandbox_artifacts")
+    sandbox_session: Mapped[SandboxSession] = relationship(back_populates="artifacts")
+    sandbox_command: Mapped[SandboxCommand | None] = relationship(back_populates="artifacts")
 
 
 class KnowledgeAtom(Base):
     __tablename__ = "knowledge_atoms"
+    __table_args__ = (
+        Index("ix_knowledge_atoms_run_id_atom_type_status_created_at", "run_id", "atom_type", "status", "created_at"),
+        Index("ix_knowledge_atoms_run_id_dedupe_key", "run_id", "dedupe_key"),
+        Index("ix_knowledge_atoms_source_hash", "source_hash"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
     source_type: Mapped[str] = mapped_column(Text)
     source_id: Mapped[str] = mapped_column(Text)
+    atom_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     atom_type: Mapped[KnowledgeAtomType] = mapped_column(enum_type(KnowledgeAtomType))
     title: Mapped[str] = mapped_column(Text)
     summary: Mapped[str] = mapped_column(Text)
     status: Mapped[KnowledgeAtomStatus] = mapped_column(enum_type(KnowledgeAtomStatus))
     tags: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3), nullable=True)
+    linked_goals: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    linked_artifacts: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    linked_decisions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    source_refs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    contract_version: Mapped[str] = mapped_column(Text, default="phase07.v1")
     created_by_agent_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
@@ -695,18 +876,136 @@ class KnowledgeAtom(Base):
 
 class SecondBrainUpdate(Base):
     __tablename__ = "second_brain_updates"
+    __table_args__ = (
+        UniqueConstraint("run_id", "update_kind", "dedupe_key", name="uq_second_brain_updates_logical"),
+        Index("ix_second_brain_updates_workflow_action_id", "workflow_action_id"),
+        Index("ix_second_brain_updates_trigger_id", "trigger_id"),
+        Index("ix_second_brain_updates_context_pack_id", "context_pack_id"),
+        Index("ix_second_brain_updates_run_id_status_created_at", "run_id", "status", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    workflow_action_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    trigger_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    context_pack_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
     status: Mapped[SecondBrainUpdateStatus] = mapped_column(enum_type(SecondBrainUpdateStatus))
+    update_kind: Mapped[str] = mapped_column(Text, default="update")
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     input_atoms: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    ras_result: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    dedupe_report: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    write_report: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     created_notes: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     updated_notes: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    created_links: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    updated_mocs: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     skipped_duplicates: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
     warnings: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
     run: Mapped[Run] = relationship(back_populates="second_brain_updates")
+
+
+class SecondBrainNote(Base):
+    __tablename__ = "second_brain_notes"
+    __table_args__ = (
+        UniqueConstraint("note_key", name="uq_second_brain_notes_note_key"),
+        Index("ix_second_brain_notes_run_id_type_status_created_at", "run_id", "note_type", "status", "created_at"),
+        Index("ix_second_brain_notes_content_hash", "content_hash"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    note_key: Mapped[str] = mapped_column(Text)
+    note_type: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    write_status: Mapped[str] = mapped_column(Text, default="indexed")
+    title: Mapped[str] = mapped_column(Text)
+    file_path: Mapped[str] = mapped_column(Text)
+    frontmatter: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    content_markdown: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    tags: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    source_atom_ids: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    linked_moc_keys: Mapped[list[str]] = mapped_column(JSON_VARIANT, default=list)
+    content_hash: Mapped[str] = mapped_column(Text)
+    last_indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recovery_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="second_brain_notes")
+    outgoing_links: Mapped[list["SecondBrainLink"]] = relationship(
+        back_populates="source_note",
+        foreign_keys=lambda: [SecondBrainLink.source_note_id],
+    )
+    incoming_links: Mapped[list["SecondBrainLink"]] = relationship(
+        back_populates="target_note",
+        foreign_keys=lambda: [SecondBrainLink.target_note_id],
+    )
+
+
+class SecondBrainLink(Base):
+    __tablename__ = "second_brain_links"
+    __table_args__ = (
+        UniqueConstraint("source_note_id", "target_note_key", "link_type", name="uq_second_brain_links_logical"),
+        Index("ix_second_brain_links_run_id_link_type_created_at", "run_id", "link_type", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    source_note_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("second_brain_notes.id", ondelete="CASCADE"))
+    target_note_id: Mapped[str | None] = mapped_column(
+        UUIDColumn,
+        ForeignKey("second_brain_notes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    target_note_key: Mapped[str] = mapped_column(Text)
+    link_type: Mapped[str] = mapped_column(Text)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="second_brain_links")
+    source_note: Mapped[SecondBrainNote] = relationship(
+        back_populates="outgoing_links",
+        foreign_keys=lambda: [SecondBrainLink.source_note_id],
+    )
+    target_note: Mapped[SecondBrainNote | None] = relationship(
+        back_populates="incoming_links",
+        foreign_keys=lambda: [SecondBrainLink.target_note_id],
+    )
+
+
+class StateDigest(Base):
+    __tablename__ = "state_digests"
+    __table_args__ = (
+        Index("ix_state_digests_run_id_digest_type_created_at", "run_id", "digest_type", "created_at"),
+        Index("ix_state_digests_run_id_is_current_created_at", "run_id", "is_current", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
+    run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    workflow_action_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    trigger_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    goal_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    digest_type: Mapped[str] = mapped_column(Text, default="run_state")
+    summary: Mapped[str] = mapped_column(Text)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    source_hash: Mapped[str] = mapped_column(Text)
+    contract_version: Mapped[str] = mapped_column(Text, default="phase07.v1")
+    is_current: Mapped[bool] = mapped_column(default=True)
+    supersedes_digest_id: Mapped[str | None] = mapped_column(UUIDColumn, nullable=True)
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+    run: Mapped[Run] = relationship(back_populates="state_digests")
 
 
 class Trigger(Base):
@@ -774,6 +1073,8 @@ class WorkflowAction(Base):
     artifacts: Mapped[list["Artifact"]] = relationship(back_populates="workflow_action")
     work_sessions: Mapped[list["WorkSession"]] = relationship(back_populates="workflow_action")
     decisions: Mapped[list["Decision"]] = relationship(back_populates="workflow_action")
+    sandbox_sessions: Mapped[list["SandboxSession"]] = relationship(back_populates="workflow_action")
+    repo_tasks: Mapped[list["RepoTask"]] = relationship(back_populates="workflow_action")
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="workflow_action")
     source_artifact_versions: Mapped[list["ArtifactVersion"]] = relationship(back_populates="source_workflow_action")
     discussions: Mapped[list["Discussion"]] = relationship(back_populates="workflow_action")
@@ -899,11 +1200,16 @@ class RoleSnapshot(Base):
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
     role: Mapped[RoleSnapshotRole] = mapped_column(enum_type(RoleSnapshotRole))
     content: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    source_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSON_VARIANT, default=list)
+    source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_version: Mapped[str] = mapped_column(Text, default="phase07.v1")
+    is_current: Mapped[bool] = mapped_column(default=True)
     token_estimate: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     supersedes_snapshot_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("role_snapshots.id", ondelete="SET NULL"), nullable=True
     )
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     run: Mapped[Run] = relationship(back_populates="role_snapshots")
     supersedes_snapshot: Mapped["RoleSnapshot | None"] = relationship(
@@ -1122,7 +1428,12 @@ class DiscussionRound(Base):
 
 class ToolCall(Base):
     __tablename__ = "tool_calls"
-    __table_args__ = (Index("ix_tool_calls_run_id_status_created_at", "run_id", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_tool_calls_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_tool_calls_workflow_action_id", "workflow_action_id"),
+        Index("ix_tool_calls_capability_grant_id", "capability_grant_id"),
+        Index("ix_tool_calls_sandbox_session_id", "sandbox_session_id"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
@@ -1132,9 +1443,20 @@ class ToolCall(Base):
     agent_session_id: Mapped[str | None] = mapped_column(
         UUIDColumn, ForeignKey("agent_sessions.id", ondelete="SET NULL"), nullable=True
     )
+    capability_grant_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("capability_grants.id", ondelete="SET NULL"), nullable=True
+    )
+    sandbox_session_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("sandbox_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    parent_tool_call_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("tool_calls.id", ondelete="SET NULL"), nullable=True
+    )
     tool_name: Mapped[str] = mapped_column(Text)
+    input_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     input_payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
     output_summary: Mapped[str] = mapped_column(Text)
+    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     output_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
     status: Mapped[ToolCallStatus] = mapped_column(enum_type(ToolCallStatus))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1145,6 +1467,14 @@ class ToolCall(Base):
     run: Mapped[Run] = relationship(back_populates="tool_calls")
     workflow_action: Mapped[WorkflowAction | None] = relationship(back_populates="tool_calls")
     agent_session: Mapped[AgentSession | None] = relationship(back_populates="tool_calls")
+    capability_grant: Mapped[CapabilityGrant | None] = relationship(back_populates="tool_calls")
+    sandbox_session: Mapped[SandboxSession | None] = relationship(back_populates="tool_calls")
+    parent_tool_call: Mapped["ToolCall | None"] = relationship(
+        remote_side=lambda: [ToolCall.id],
+        back_populates="child_tool_calls",
+    )
+    child_tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="parent_tool_call")
+    sandbox_commands: Mapped[list["SandboxCommand"]] = relationship(back_populates="tool_call")
 
 
 class GraphCheckpoint(Base):

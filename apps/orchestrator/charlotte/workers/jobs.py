@@ -16,6 +16,11 @@ from charlotte.workers.broker import broker
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+worker_config = settings.autonomy_config.get("workers", {})
+RUN_ACTOR_TIME_LIMIT_MS = int(worker_config.get("run_time_limit_ms", 3_600_000))
+WORK_SESSION_ACTOR_TIME_LIMIT_MS = int(
+    worker_config.get("work_session_time_limit_ms", RUN_ACTOR_TIME_LIMIT_MS)
+)
 
 
 def now_utc() -> datetime:
@@ -85,21 +90,36 @@ def _run_graph_job(run_id: str, *, resume: bool = False) -> None:
     _maybe_schedule_continue_run(run_id)
 
 
-@dramatiq.actor(broker=broker, queue_name="runs", max_retries=0)
+@dramatiq.actor(
+    broker=broker,
+    queue_name="runs",
+    max_retries=0,
+    time_limit=RUN_ACTOR_TIME_LIMIT_MS,
+)
 def start_run(run_id: str) -> None:
     logger.info("start_run.begin", extra={"run_id": run_id})
     _run_graph_job(run_id)
     logger.info("start_run.success", extra={"run_id": run_id})
 
 
-@dramatiq.actor(broker=broker, queue_name="runs", max_retries=0)
+@dramatiq.actor(
+    broker=broker,
+    queue_name="runs",
+    max_retries=0,
+    time_limit=RUN_ACTOR_TIME_LIMIT_MS,
+)
 def continue_run(run_id: str) -> None:
     logger.info("continue_run.begin", extra={"run_id": run_id})
     _run_graph_job(run_id, resume=True)
     logger.info("continue_run.success", extra={"run_id": run_id})
 
 
-@dramatiq.actor(broker=broker, queue_name="work-sessions", max_retries=0)
+@dramatiq.actor(
+    broker=broker,
+    queue_name="work-sessions",
+    max_retries=0,
+    time_limit=WORK_SESSION_ACTOR_TIME_LIMIT_MS,
+)
 def run_work_session(work_session_id: str) -> None:
     logger.info("run_work_session.begin", extra={"work_session_id": work_session_id})
     with SessionLocal() as session:

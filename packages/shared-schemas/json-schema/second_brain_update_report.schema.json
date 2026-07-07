@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/second-brain-update-report.schema.json",
+  "title": "SecondBrainUpdateReport",
+  "type": "object",
+  "required": ["run_id", "update_kind", "status", "accepted_atoms", "skipped_atoms", "created_notes", "updated_notes"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "update_kind": { "type": "string" },
+    "status": { "type": "string" },
+    "dedupe_key": { "type": ["string", "null"] },
+    "source_hash": { "type": ["string", "null"] },
+    "accepted_atoms": { "type": "array", "items": { "type": "string" } },
+    "skipped_atoms": { "type": "array", "items": { "type": "string" } },
+    "created_notes": { "type": "array", "items": { "type": "string" } },
+    "updated_notes": { "type": "array", "items": { "type": "string" } },
+    "created_links": { "type": "array", "items": { "type": "string" } },
+    "updated_mocs": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

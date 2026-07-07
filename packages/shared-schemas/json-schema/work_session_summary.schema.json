@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/work-session-summary.schema.json",
+  "title": "WorkSessionSummary",
+  "type": "object",
+  "required": ["work_session_id", "summary", "source_refs"],
+  "properties": {
+    "work_session_id": { "type": "string" },
+    "domain": { "type": ["string", "null"] },
+    "session_type": { "type": ["string", "null"] },
+    "summary": { "type": "string" },
+    "blockers": { "type": "array", "items": { "type": "string" } },
+    "decisions_referenced": { "type": "array", "items": { "type": "string" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

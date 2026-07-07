@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from charlotte.agents.base import StructuredAgentRunner
 from charlotte.agents.registry import AgentRegistry
+from charlotte.artifacts.idempotency import stable_hash
 from charlotte.agents.subagents.cto_architecture import CTOArchitectureSubagent
 from charlotte.agents.subagents.product_scope import ProductScopeSubagent
 from charlotte.agents.supervisors.cto import CTOSupervisorAgent, CTOSupervisorResult
@@ -451,10 +452,26 @@ class DomainSessionService:
             .where(RoleSnapshot.run_id == run_id, RoleSnapshot.role == role)
             .order_by(RoleSnapshot.created_at.desc(), RoleSnapshot.id.desc())
         )
+        source_hash = stable_hash(content)
+        if previous is not None:
+            previous.is_current = False
+            previous.superseded_at = now_utc()
+            self.event_store.append_event(
+                run_id=run_id,
+                source_type="role_snapshot",
+                source_id=previous.id,
+                event_type=EventType.ROLE_SNAPSHOT_SUPERSEDED,
+                summary=f"Role snapshot superseded for {role.value}.",
+                payload={"role_snapshot_id": previous.id, "role": role.value},
+            )
         snapshot = RoleSnapshot(
             run_id=run_id,
             role=role,
             content=content,
+            source_refs=[],
+            source_hash=source_hash,
+            contract_version="phase07.v1",
+            is_current=True,
             token_estimate=max(1, len(str(content)) // 4),
             supersedes_snapshot_id=previous.id if previous else None,
         )

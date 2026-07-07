@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/artifact-summary.schema.json",
+  "title": "ArtifactSummary",
+  "type": "object",
+  "required": ["artifact_id", "artifact_version_id", "artifact_key", "status", "readiness", "source_refs"],
+  "properties": {
+    "artifact_id": { "type": "string" },
+    "artifact_version_id": { "type": "string" },
+    "artifact_key": { "type": "string" },
+    "status": { "type": "string" },
+    "readiness": { "type": "string" },
+    "gaps": { "type": "array", "items": { "type": "string" } },
+    "decisions_referenced": { "type": "array", "items": { "type": "string" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

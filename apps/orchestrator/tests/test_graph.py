@@ -18,7 +18,16 @@ from charlotte.persistence.models import (
     Run,
     RunStatus,
 )
-from charlotte.workers.jobs import _invoke_run_graph, _maybe_schedule_continue_run, _run_graph_job
+from charlotte.workers.jobs import (
+    RUN_ACTOR_TIME_LIMIT_MS,
+    WORK_SESSION_ACTOR_TIME_LIMIT_MS,
+    _invoke_run_graph,
+    _maybe_schedule_continue_run,
+    _run_graph_job,
+    continue_run,
+    run_work_session,
+    start_run,
+)
 
 
 def fake_chat_completion(self, **_: object) -> ChatCompletionResult:
@@ -407,6 +416,14 @@ def test_run_graph_job_auto_schedules_continue_run_after_iteration_limit(db_sess
     assert run.status == RunStatus.RUNNING
     assert run.stop_reason == "iteration_limit_reached"
     assert scheduled == [run.id]
+
+
+def test_worker_actors_use_configured_time_limits() -> None:
+    assert RUN_ACTOR_TIME_LIMIT_MS == 3_600_000
+    assert WORK_SESSION_ACTOR_TIME_LIMIT_MS == 3_600_000
+    assert start_run.options["time_limit"] == RUN_ACTOR_TIME_LIMIT_MS
+    assert continue_run.options["time_limit"] == RUN_ACTOR_TIME_LIMIT_MS
+    assert run_work_session.options["time_limit"] == WORK_SESSION_ACTOR_TIME_LIMIT_MS
 
 
 def test_auto_resume_is_not_scheduled_for_non_iteration_pauses(db_session, monkeypatch) -> None:

@@ -91,3 +91,39 @@ def test_control_plane_post_goal_returns_404_for_missing_run(client) -> None:
     )
 
     assert response.status_code == 404
+
+
+def test_control_plane_phase07_internal_requests_create_actions(client, db_session) -> None:
+    run_id = seed_run(db_session)
+
+    compression_response = client.post(
+        f"/runs/{run_id}/context/compress",
+        json={"mode": "state_digest"},
+    )
+    assert compression_response.status_code == 201
+    assert compression_response.json()["workflow_actions"][0]["action_type"] == "context_compression"
+
+    second_brain_response = client.post(
+        f"/runs/{run_id}/second-brain/update",
+        json={"update_kind": "reflect"},
+    )
+    assert second_brain_response.status_code == 201
+    assert second_brain_response.json()["workflow_actions"][0]["action_type"] == "second_brain_update"
+
+
+def test_control_plane_phase07_internal_requests_are_idempotent(client, db_session) -> None:
+    run_id = seed_run(db_session)
+
+    first = client.post(
+        f"/runs/{run_id}/context/compress",
+        json={"mode": "state_digest"},
+    )
+    second = client.post(
+        f"/runs/{run_id}/context/compress",
+        json={"mode": "state_digest"},
+    )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["trigger"]["id"] == second.json()["trigger"]["id"]
+    assert first.json()["workflow_actions"][0]["id"] == second.json()["workflow_actions"][0]["id"]

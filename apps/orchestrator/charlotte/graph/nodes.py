@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlotte.agents.registry import AgentRegistry
+from charlotte.artifacts.idempotency import stable_hash
 from charlotte.artifacts.planner import ArtifactGoalPlanner
 from charlotte.agents.project_director import (
     PROJECT_DIRECTOR_SLUG,
@@ -48,6 +49,7 @@ from charlotte.persistence.models import (
     SecondBrainUpdate,
     SecondBrainUpdateStatus,
     WorkflowActionStatus,
+    WorkflowActionType,
     WorkSessionStatus,
 )
 from charlotte.persistence.repositories import DecisionRepository, GoalRepository, RoleSnapshotRepository
@@ -572,10 +574,26 @@ class BaseRunNodes:
 
     def create_role_snapshot(self, *, run_id: str, role: RoleSnapshotRole, content: dict[str, Any]) -> RoleSnapshot:
         previous = self.role_snapshot_repository.latest_for_role(run_id, role)
+        source_hash = stable_hash(content)
+        if previous is not None:
+            previous.is_current = False
+            previous.superseded_at = now_utc()
+            self.event_store.append_event(
+                run_id=run_id,
+                source_type="role_snapshot",
+                source_id=previous.id,
+                event_type=EventType.ROLE_SNAPSHOT_SUPERSEDED,
+                summary=f"Role snapshot superseded for {role.value}.",
+                payload={"role_snapshot_id": previous.id, "role": role.value},
+            )
         snapshot = RoleSnapshot(
             run_id=run_id,
             role=role,
             content=content,
+            source_refs=[],
+            source_hash=source_hash,
+            contract_version="phase07.v1",
+            is_current=True,
             token_estimate=max(1, len(str(content)) // 4),
             supersedes_snapshot_id=previous.id if previous else None,
         )
@@ -940,7 +958,26 @@ class GoalControlPlaneNodes(BaseRunNodes):
         self.run_coordinator.coordinate_run(state["run_id"])
         self.session.commit()
 
-        pending_action = self.run_coordinator.workflow_action_repository.first_pending(state["run_id"])
+        pending_actions = [
+            action_item
+            for action_item in self.run_coordinator.workflow_action_repository.list_by_run(
+                state["run_id"],
+                status=WorkflowActionStatus.PENDING,
+            )
+        ]
+        if len(pending_actions) == 1 and pending_actions[0].action_type == WorkflowActionType.RUN_FINALIZATION:
+            final_action = self.action_dispatcher.dispatch_next(state["run_id"])
+            if final_action is not None:
+                dispatched_ids.append(final_action.id)
+                self.session.commit()
+            pending_actions = [
+                action_item
+                for action_item in self.run_coordinator.workflow_action_repository.list_by_run(
+                    state["run_id"],
+                    status=WorkflowActionStatus.PENDING,
+                )
+            ]
+        pending_action = pending_actions[0] if pending_actions else None
         has_failed_actions = any(
             action_item.status == WorkflowActionStatus.FAILED
             for action_item in self.run_coordinator.workflow_action_repository.list_by_run(state["run_id"])

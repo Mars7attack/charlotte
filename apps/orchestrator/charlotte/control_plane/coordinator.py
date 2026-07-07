@@ -54,8 +54,8 @@ class RunCoordinator:
         created_actions: list[WorkflowAction] = []
         ignored_triggers: list[str] = []
         for trigger in self.trigger_repository.list_by_run(run_id, status=TriggerStatus.OPEN):
-            action_type = self._action_type_for_trigger(trigger)
-            if action_type is None:
+            action_types = self._action_types_for_trigger(trigger)
+            if not action_types:
                 self._resolve_trigger(trigger, status=TriggerStatus.IGNORED, reason="dashboard_observation_only")
                 ignored_triggers.append(trigger.id)
                 continue
@@ -68,7 +68,7 @@ class RunCoordinator:
                 phase03 = raw_phase03 if isinstance(raw_phase03, dict) else None
             blueprints = self._action_blueprints_for_trigger(
                 trigger,
-                action_type=action_type,
+                action_types=action_types,
                 goal=goal,
                 phase03=phase03,
             )
@@ -123,41 +123,75 @@ class RunCoordinator:
                 created_for_trigger = True
 
             if created_for_trigger:
-                self._resolve_trigger(trigger, status=TriggerStatus.RESOLVED, reason=f"action_created:{action_type.value}")
+                self._resolve_trigger(
+                    trigger,
+                    status=TriggerStatus.RESOLVED,
+                    reason="action_created:" + ",".join(action_type.value for action_type in action_types),
+                )
             elif all_existing:
                 self._resolve_trigger(trigger, status=TriggerStatus.RESOLVED, reason="equivalent_action_exists")
 
         return CoordinationResult(created_actions=created_actions, ignored_triggers=ignored_triggers)
 
-    def _action_type_for_trigger(self, trigger: Trigger) -> WorkflowActionType | None:
+    def _action_types_for_trigger(self, trigger: Trigger) -> list[WorkflowActionType]:
         if trigger.trigger_type == TriggerType.GOAL_BLOCKED:
             goal = self.goal_repository.get_required(trigger.source_id)
             artifact_payload = self._artifact_payload(goal)
             if isinstance(artifact_payload, dict):
-                return WorkflowActionType.ARTIFACT_GENERATION
+                return [WorkflowActionType.ARTIFACT_GENERATION]
             work_session_payload = self._work_session_payload(goal)
             if isinstance(work_session_payload, dict):
-                return WorkflowActionType.WORK_SESSION
+                return [WorkflowActionType.WORK_SESSION]
             if self.goal_engine.blocker_requires_arbitration(goal):
-                return WorkflowActionType.DECISION_ARBITRATION
-            return WorkflowActionType.WORK_SESSION
+                return [WorkflowActionType.DECISION_ARBITRATION]
+            return [WorkflowActionType.WORK_SESSION]
         if trigger.trigger_type == TriggerType.GOAL_READY_FOR_REVIEW:
-            return WorkflowActionType.REVIEW_TASK
+            return [WorkflowActionType.REVIEW_TASK]
         if trigger.trigger_type == TriggerType.GOAL_NEEDS_ARBITRATION:
-            return WorkflowActionType.DECISION_ARBITRATION
+            return [WorkflowActionType.DECISION_ARBITRATION]
+        if trigger.trigger_type == TriggerType.WORK_SESSION_COMPLETED:
+            return [WorkflowActionType.CONTEXT_COMPRESSION]
+        if trigger.trigger_type == TriggerType.DECISION_VALIDATED:
+            return [WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.DECISION_SUPERSEDED:
+            return [WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.ARTIFACT_VERSION_CREATED:
+            return [WorkflowActionType.CONTEXT_COMPRESSION, WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.REVIEW_REPORT_CREATED:
+            return [WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.DISCUSSION_COMPLETED:
+            return [WorkflowActionType.CONTEXT_COMPRESSION, WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.ARBITRATION_COMPLETED:
+            return [WorkflowActionType.CONTEXT_COMPRESSION, WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.FINAL_REPORT_READINESS_CREATED:
+            return [WorkflowActionType.CONTEXT_COMPRESSION, WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type == TriggerType.SECOND_BRAIN_UPDATE_REQUESTED:
+            return [WorkflowActionType.SECOND_BRAIN_UPDATE]
+        if trigger.trigger_type in {TriggerType.CONTEXT_COMPRESSION_REQUESTED, TriggerType.CONTEXT_BUDGET_PRESSURE}:
+            return [WorkflowActionType.CONTEXT_COMPRESSION]
+        if trigger.trigger_type in {TriggerType.GOAL_NEEDS_REPO_CONTEXT, TriggerType.GOAL_NEEDS_PR_CONTEXT}:
+            return [WorkflowActionType.REPO_EXPLORATION]
+        if trigger.trigger_type == TriggerType.TECHNICAL_UNKNOWN_REQUIRES_PROTOTYPE:
+            return [WorkflowActionType.PROTOTYPE_TASK]
+        if trigger.trigger_type in {
+            TriggerType.PROTOTYPE_COMPLETED,
+            TriggerType.PROTOTYPE_FAILED,
+            TriggerType.REPO_EXPLORATION_COMPLETED,
+        }:
+            return [WorkflowActionType.CONTEXT_COMPRESSION, WorkflowActionType.SECOND_BRAIN_UPDATE]
         if trigger.trigger_type == TriggerType.CONTRADICTION_DETECTED:
             if bool(trigger.payload.get("needs_arbitration")) and not bool(trigger.payload.get("needs_discussion")):
-                return WorkflowActionType.DECISION_ARBITRATION
-            return WorkflowActionType.CROSS_TEAM_DISCUSSION
+                return [WorkflowActionType.DECISION_ARBITRATION]
+            return [WorkflowActionType.CROSS_TEAM_DISCUSSION]
         if trigger.trigger_type == TriggerType.DECISION_NEEDS_ARBITRATION:
-            return WorkflowActionType.DECISION_ARBITRATION
+            return [WorkflowActionType.DECISION_ARBITRATION]
         if trigger.trigger_type == TriggerType.ARTIFACT_NEEDS_REVISION:
-            return WorkflowActionType.ARTIFACT_REVISION
+            return [WorkflowActionType.ARTIFACT_REVISION]
         if trigger.trigger_type == TriggerType.QUALITY_SCORE_BELOW_THRESHOLD:
-            return WorkflowActionType.REVIEW_TASK
+            return [WorkflowActionType.REVIEW_TASK]
         if trigger.trigger_type == TriggerType.ALL_REQUIRED_GOALS_VALIDATED:
-            return WorkflowActionType.RUN_FINALIZATION
-        return None
+            return [WorkflowActionType.RUN_FINALIZATION]
+        return []
 
     def _action_reason(
         self,
@@ -188,6 +222,10 @@ class RunCoordinator:
             if artifact_key:
                 return f"Coordinator requested an artifact revision for {artifact_key} after a quality signal."
             return "Coordinator requested an artifact revision after a quality signal."
+        if action_type == WorkflowActionType.CONTEXT_COMPRESSION:
+            return f"Coordinator requested context compression after trigger {trigger.trigger_type.value}."
+        if action_type == WorkflowActionType.SECOND_BRAIN_UPDATE:
+            return f"Coordinator requested a Second Brain update after trigger {trigger.trigger_type.value}."
         return f"Coordinator created {action_type.value} from trigger {trigger.trigger_type.value}."
 
     def _assigned_role_for_trigger(self, trigger: Trigger, goal) -> str | None:
@@ -250,7 +288,7 @@ class RunCoordinator:
         self,
         trigger: Trigger,
         *,
-        action_type: WorkflowActionType,
+        action_types: list[WorkflowActionType],
         goal,
         phase03: dict[str, object] | None,
     ) -> list[ActionBlueprint]:
@@ -269,11 +307,51 @@ class RunCoordinator:
                     dedupe_key=f"trigger:{trigger.id}:{action_type.value}",
                     assigned_to=self._assigned_role_for_trigger(trigger, goal),
                     reason=self._action_reason(trigger, action_type, goal=goal),
-                    input_payload=base_payload,
+                    input_payload={
+                        **base_payload,
+                        **self._phase07_payload_for_action(trigger=trigger, action_type=action_type),
+                    },
                 )
+                for action_type in action_types
             ]
 
         return self._artifact_revision_blueprints(trigger, goal=goal, base_payload=base_payload)
+
+    def _phase07_payload_for_action(
+        self,
+        *,
+        trigger: Trigger,
+        action_type: WorkflowActionType,
+    ) -> dict[str, Any]:
+        if action_type == WorkflowActionType.CONTEXT_COMPRESSION:
+            if trigger.trigger_type == TriggerType.WORK_SESSION_COMPLETED:
+                return {"mode": "work_session_summary", "source_type": "work_session", "source_id": trigger.source_id}
+            if trigger.trigger_type == TriggerType.ARTIFACT_VERSION_CREATED:
+                return {"mode": "artifact_summary", "source_type": "artifact_version", "source_id": trigger.source_id}
+            if trigger.trigger_type == TriggerType.DISCUSSION_COMPLETED:
+                return {"mode": "discussion_summary", "source_type": "discussion", "source_id": trigger.source_id}
+            if trigger.trigger_type == TriggerType.CONTEXT_COMPRESSION_REQUESTED:
+                requested_mode = str(trigger.payload.get("mode") or "state_digest")
+                return {"mode": requested_mode, "source_type": trigger.source_type, "source_id": trigger.source_id}
+            return {"mode": "state_digest", "source_type": trigger.source_type, "source_id": trigger.source_id}
+        if action_type == WorkflowActionType.SECOND_BRAIN_UPDATE:
+            requested_kind = "reflect" if str(trigger.payload.get("update_kind") or "") == "reflect" else "update"
+            return {"update_kind": requested_kind, "source_type": trigger.source_type, "source_id": trigger.source_id}
+        if action_type == WorkflowActionType.REPO_EXPLORATION:
+            return {
+                "target": str(trigger.payload.get("target") or "."),
+                "target_type": "github_pr" if trigger.trigger_type == TriggerType.GOAL_NEEDS_PR_CONTEXT else "local_repo",
+                "query": str(trigger.payload.get("query") or trigger.reason),
+                "include_diff": trigger.trigger_type == TriggerType.GOAL_NEEDS_PR_CONTEXT,
+                "source_refs": trigger.payload.get("source_refs") or [],
+            }
+        if action_type == WorkflowActionType.PROTOTYPE_TASK:
+            return {
+                "objective": str(trigger.payload.get("objective") or trigger.reason),
+                "hypotheses": trigger.payload.get("hypotheses") or [],
+                "source_refs": trigger.payload.get("source_refs") or [],
+            }
+        return {}
 
     def _artifact_revision_blueprints(
         self,

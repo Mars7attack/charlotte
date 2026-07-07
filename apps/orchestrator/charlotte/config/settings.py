@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     openrouter_api_key: str = Field(default="", alias="OPENROUTER_API_KEY")
     openrouter_base_url: str = Field(alias="OPENROUTER_BASE_URL")
     openrouter_default_model: str = Field(alias="OPENROUTER_DEFAULT_MODEL")
+    github_token: str = Field(default="", alias="GITHUB_TOKEN")
+    github_base_url: str = Field(default="https://api.github.com", alias="GITHUB_BASE_URL")
     langsmith_enabled: bool = Field(default=False, alias="LANGSMITH_ENABLED")
     langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")
     second_brain_enabled: bool = Field(default=True, alias="SECOND_BRAIN_ENABLED")

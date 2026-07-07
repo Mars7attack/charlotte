@@ -9,6 +9,13 @@
       },
       "type": "array"
     },
+    "compression_refs": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
     "contract_version": {
       "type": "string"
     },
@@ -31,6 +38,13 @@
       "type": "array"
     },
     "decisions_validated": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "excluded_sources": {
       "items": {
         "additionalProperties": true,
         "type": "object"
@@ -165,8 +179,21 @@
     "schema_version": {
       "type": "string"
     },
+    "second_brain_refs": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "type": "array"
+    },
     "second_brain_candidates": {
       "items": {},
+      "type": "array"
+    },
+    "stale_context_warnings": {
+      "items": {
+        "type": "string"
+      },
       "type": "array"
     },
     "subagent_reports": {

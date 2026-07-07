@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/state-digest.schema.json",
+  "title": "StateDigest",
+  "type": "object",
+  "required": ["run_id", "key_decisions", "active_blockers", "current_artifacts", "next_expected_actions", "source_refs"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "current_goal": { "type": ["object", "null"] },
+    "current_phase": { "type": ["string", "null"] },
+    "key_decisions": { "type": "array", "items": { "type": "object" } },
+    "active_blockers": { "type": "array", "items": { "type": "object" } },
+    "open_questions": { "type": "array", "items": { "type": "string" } },
+    "current_artifacts": { "type": "array", "items": { "type": "object" } },
+    "current_discussions": { "type": "array", "items": { "type": "object" } },
+    "current_reviews": { "type": "array", "items": { "type": "object" } },
+    "second_brain_signals": { "type": "array", "items": { "type": "object" } },
+    "next_expected_actions": { "type": "array", "items": { "type": "string" } },
+    "deprecated_context": { "type": "array", "items": { "type": "string" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

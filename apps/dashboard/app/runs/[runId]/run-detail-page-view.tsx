@@ -13,9 +13,11 @@ import {
   Goal,
   KnowledgeAtom,
   ModelCall,
+  RepoTask,
   RoleSnapshot,
   Run,
   SandboxCommand,
+  SandboxArtifact,
   SandboxSession,
   SecondBrainUpdate,
   ToolCall,
@@ -33,6 +35,8 @@ import { formatCurrency, formatDateTime, formatInteger } from "@/lib/format";
 
 type SandboxWithCommands = SandboxSession & {
   commands: SandboxCommand[];
+  artifacts: SandboxArtifact[];
+  toolCalls: ToolCall[];
 };
 
 type AgentSessionWithRelations = AgentSession & {
@@ -62,7 +66,9 @@ type RunDetail = Run & {
   modelCalls: ModelCall[];
   agentSessions: AgentSessionWithRelations[];
   sandboxSessions: SandboxWithCommands[];
+  sandboxArtifacts: SandboxArtifact[];
   capabilityGrants: CapabilityGrant[];
+  repoTasks: RepoTask[];
   knowledgeAtoms: KnowledgeAtom[];
   secondBrainUpdates: SecondBrainUpdate[];
   triggers: Trigger[];
@@ -106,7 +112,13 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
   );
   const totalCostEstimate = run.modelCalls.reduce((total, call) => total + readModelCallCost(call), 0);
   const latestSandbox = run.sandboxSessions.at(-1);
+  const sandboxCommandCount = run.sandboxSessions.reduce((total, sandbox) => total + sandbox.commands.length, 0);
+  const sandboxArtifactCount = run.sandboxSessions.reduce((total, sandbox) => total + sandbox.artifacts.length, 0);
   const latestUpdate = run.secondBrainUpdates.at(-1);
+  const compressionActions = run.workflowActions.filter(
+    (action) => action.actionType === "CONTEXT_COMPRESSION",
+  );
+  const latestCompression = compressionActions.at(-1);
   const reportCount = run.agentSessions.filter((session) => session.outputPayload).length + run.workSessions.filter((session) => session.rollupReport).length;
   const reviewSessions = run.agentSessions.filter((session) => {
     const contract = session.outputContract?.toLowerCase();
@@ -204,6 +216,12 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               >
                 Discussions
               </Link>
+              <Link
+                href={`/runs/${run.id}/sandboxes`}
+                className="rounded-full border border-violet-300/30 px-4 py-2 text-sm font-medium text-violet-100"
+              >
+                Sandboxes
+              </Link>
             </div>
           </div>
 
@@ -258,9 +276,29 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               hint="successful model calls only"
             />
             <MetricCard
-              label="Memory Smoke"
+              label="Second Brain"
               value={latestUpdate?.status ?? "n/a"}
               hint={`${formatInteger(run.knowledgeAtoms.length)} atom(s)`}
+            />
+            <MetricCard
+              label="Compression"
+              value={latestCompression?.status ?? "n/a"}
+              hint={`${formatInteger(compressionActions.length)} action(s)`}
+            />
+            <MetricCard
+              label="Tools"
+              value={formatInteger(run.toolCalls.length)}
+              hint={`${formatInteger(run.capabilityGrants.length)} grant(s)`}
+            />
+            <MetricCard
+              label="Sandboxes"
+              value={formatInteger(run.sandboxSessions.length)}
+              hint={`${formatInteger(sandboxCommandCount)} command(s) · ${formatInteger(sandboxArtifactCount)} artifact(s)`}
+            />
+            <MetricCard
+              label="Repo Tasks"
+              value={formatInteger(run.repoTasks.length)}
+              hint="Phase 08"
             />
           </div>
         </div>
@@ -379,12 +417,23 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
           </article>
 
           <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
-            <h2 className="text-xl font-semibold text-white">Sandbox Smoke</h2>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h2 className="text-xl font-semibold text-white">Sandbox Tools</h2>
+              <Link
+                href={`/runs/${run.id}/sandboxes`}
+                className="rounded-full border border-violet-300/30 px-4 py-2 text-sm font-medium text-violet-100"
+              >
+                Open cockpit
+              </Link>
+            </div>
             {latestSandbox ? (
               <div className="mt-5 space-y-4">
                 <div className="flex flex-wrap items-center gap-3">
                   <StatusPill label={latestSandbox.status} />
                   <span className="text-sm text-slate-300">{latestSandbox.provider}</span>
+                  <span className="text-sm text-slate-300">
+                    {formatInteger(latestSandbox.artifacts.length)} artifact(s)
+                  </span>
                 </div>
                 {run.capabilityGrants.map((grant) => (
                   <div
@@ -420,7 +469,7 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
           </article>
 
           <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
-            <h2 className="text-xl font-semibold text-white">Memory Smoke</h2>
+            <h2 className="text-xl font-semibold text-white">Second Brain Local</h2>
             <div className="mt-5 space-y-4">
               {run.knowledgeAtoms.map((atom) => (
                 <div key={atom.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
@@ -448,10 +497,36 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
                   </div>
                   <div className="mt-4 grid gap-4">
                     <JsonPanel title="Created notes" value={update.createdNotes} />
+                    <JsonPanel title="Updated notes" value={update.updatedNotes} />
                     <JsonPanel title="Warnings" value={update.warnings} />
                   </div>
                 </div>
               ))}
+            </div>
+          </article>
+
+          <article className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+            <h2 className="text-xl font-semibold text-white">Context Compression</h2>
+            <div className="mt-5 space-y-4">
+              {compressionActions.length > 0 ? (
+                compressionActions.map((action) => (
+                  <div key={action.id} className="rounded-2xl border border-white/10 bg-white/5 p-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <StatusPill label={action.status} />
+                      <span className="text-sm text-slate-300">
+                        {String((action.inputPayload as Record<string, unknown>)?.mode ?? "state_digest")}
+                      </span>
+                    </div>
+                    <p className="mt-3 text-sm text-slate-200">{action.reason}</p>
+                    <div className="mt-4 grid gap-4">
+                      <JsonPanel title="Input payload" value={action.inputPayload} />
+                      <JsonPanel title="Output payload" value={action.outputPayload} />
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="text-sm text-slate-300">Aucune compression de contexte visible pour ce run.</p>
+              )}
             </div>
           </article>
         </div>

@@ -1,5 +1,22 @@
 provider: local
+root: .charlotte/sandboxes
 allowed_commands:
   - ["python3", "-c", "print('charlotte-sandbox-smoke')"]
+  - ["python3"]
+  - ["npm"]
+  - ["uv"]
+output_preview_bytes: 4000
+max_file_read_bytes: 256000
 session:
   destroy_on_completion: true
+workspace:
+  default_mode: empty
+  copy_repo_ignores: [.git, .charlotte, node_modules, .next, .venv, __pycache__]
+artifacts:
+  max_files: 64
+  max_file_bytes: 1000000
+  max_total_bytes: 5000000
+  preview_bytes: 4000
+network:
+  default_scope: none
+  free_network_allowed: false

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/schemas/repo_exploration_report.schema.json",
+  "title": "Repo Exploration Report",
+  "type": "object",
+  "required": ["target", "source_refs", "files_inspected", "conventions", "risks", "gaps", "recommendations"],
+  "properties": {
+    "target": { "type": "string" },
+    "source_refs": { "type": "array", "items": { "type": "object" } },
+    "files_inspected": { "type": "array", "items": { "type": "object" } },
+    "conventions": { "type": "object" },
+    "invariants_candidates": { "type": "array", "items": { "type": "object" } },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "diff_summary": { "type": ["object", "null"] },
+    "gaps": { "type": "array", "items": { "type": "string" } },
+    "recommendations": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

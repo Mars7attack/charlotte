@@ -11,6 +11,57 @@ triggers:
   decision_proposed:
     enabled: true
     source: decision
+  work_session_completed:
+    enabled: true
+    source: work_session
+  decision_validated:
+    enabled: true
+    source: decision
+  decision_superseded:
+    enabled: true
+    source: decision
+  artifact_version_created:
+    enabled: true
+    source: artifact_version
+  review_report_created:
+    enabled: true
+    source: agent_session
+  discussion_completed:
+    enabled: true
+    source: discussion
+  arbitration_completed:
+    enabled: true
+    source: agent_session
+  final_report_readiness_created:
+    enabled: true
+    source: artifact
+  second_brain_update_requested:
+    enabled: true
+    source: run
+  context_compression_requested:
+    enabled: true
+    source: run
+  context_budget_pressure:
+    enabled: true
+    source: run
+  goal_needs_repo_context:
+    enabled: true
+    source: goal
+  goal_needs_pr_context:
+    enabled: true
+    source: goal
+  technical_unknown_requires_prototype:
+    enabled: true
+    source: goal
+  prototype_completed:
+    enabled: true
+    source: prototype_task
+  prototype_failed:
+    enabled: true
+    source: prototype_task
+  repo_exploration_completed:
+    enabled: true
+    source: repo_task
   contradiction_detected:
     enabled: true
     source: agent_session

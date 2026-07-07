@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/context-compression-report.schema.json",
+  "title": "ContextCompressionReport",
+  "type": "object",
+  "required": ["run_id", "mode", "status", "reused", "source_hash", "role_snapshot_ids", "summary_refs", "source_refs"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "mode": { "type": "string" },
+    "status": { "type": "string" },
+    "reused": { "type": "boolean" },
+    "source_hash": { "type": "string" },
+    "state_digest_id": { "type": ["string", "null"] },
+    "role_snapshot_ids": { "type": "array", "items": { "type": "string" } },
+    "summary_refs": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

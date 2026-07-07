@@ -4,43 +4,45 @@
   "title": "KnowledgeAtom",
   "type": "object",
   "required": [
-    "type",
+    "atom_key",
+    "atom_type",
     "title",
     "summary",
     "status",
-    "source",
-    "sourceId",
+    "source_type",
+    "source_id",
     "tags",
-    "payload"
+    "payload",
+    "source_hash",
+    "dedupe_key",
+    "contract_version"
   ],
   "properties": {
-    "type": {
-      "type": "string"
-    },
-    "title": {
-      "type": "string"
-    },
-    "summary": {
-      "type": "string"
-    },
-    "status": {
-      "type": "string"
-    },
-    "source": {
-      "type": "string"
-    },
-    "sourceId": {
+    "atom_key": { "type": "string" },
+    "atom_type": {
       "type": "string",
-      "format": "uuid"
+      "enum": ["DEC", "INV", "BRN", "GOT", "PAT", "RUN", "AGT"]
     },
+    "title": { "type": "string" },
+    "summary": { "type": "string" },
+    "status": {
+      "type": "string",
+      "enum": ["candidate", "curated", "accepted", "written", "duplicate", "skipped", "superseded", "rejected", "failed"]
+    },
+    "source_type": { "type": "string" },
+    "source_id": { "type": "string" },
     "tags": {
       "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "items": { "type": "string" }
     },
-    "payload": {
-      "type": "object"
-    }
-  }
+    "payload": { "type": "object" },
+    "source_hash": { "type": "string" },
+    "dedupe_key": { "type": "string" },
+    "linked_goals": { "type": ["array", "null"], "items": { "type": "object" } },
+    "linked_artifacts": { "type": ["array", "null"], "items": { "type": "object" } },
+    "linked_decisions": { "type": ["array", "null"], "items": { "type": "object" } },
+    "source_refs": { "type": ["array", "null"], "items": { "type": "object" } },
+    "contract_version": { "type": "string" }
+  },
+  "additionalProperties": true
 }

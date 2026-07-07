@@ -24,8 +24,25 @@ event_types:
   - capability_grant_created
   - sandbox_command_executed
   - knowledge_atom_created
+  - knowledge_atom_candidate_created
+  - knowledge_atom_accepted
+  - knowledge_atom_skipped
+  - second_brain_boot_context_created
+  - second_brain_search_executed
+  - second_brain_update_requested
   - second_brain_update_created
+  - second_brain_update_started
+  - second_brain_update_completed
   - second_brain_update_skipped
+  - second_brain_update_failed
+  - second_brain_note_written
+  - second_brain_note_updated
+  - second_brain_link_created
+  - second_brain_moc_updated
+  - second_brain_reflect_started
+  - second_brain_reflect_completed
+  - second_brain_reflect_skipped
+  - second_brain_reflect_failed
   - trigger_created
   - trigger_resolved
   - workflow_action_created
@@ -62,6 +79,17 @@ event_types:
   - discussion_round_started
   - discussion_round_completed
   - discussion_completed
+  - context_compression_requested
+  - context_compression_started
+  - context_compression_completed
+  - context_compression_skipped
+  - context_compression_failed
+  - state_digest_created
+  - state_digest_superseded
+  - role_snapshot_superseded
+  - work_session_summary_created
+  - discussion_summary_created
+  - artifact_summary_created
   - decision_arbitration_requested
   - decision_arbitration_started
   - decision_arbitration_completed

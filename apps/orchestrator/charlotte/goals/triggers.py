@@ -2,13 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlotte.config.settings import Settings
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
+    AgentSession,
+    Artifact,
+    ArtifactType,
+    ArtifactVersion,
     Decision,
     DecisionStatus,
+    Discussion,
     EventType,
     Goal,
     GoalPriority,
@@ -16,6 +22,8 @@ from charlotte.persistence.models import (
     Trigger,
     TriggerStatus,
     TriggerType,
+    WorkSession,
+    WorkSessionStatus,
 )
 from charlotte.persistence.repositories import DecisionRepository, GoalRepository, TriggerRepository
 
@@ -46,7 +54,9 @@ class TriggerEngine:
     def derive_for_run(self, run_id: str) -> TriggerDerivationResult:
         created: list[Trigger] = []
         created.extend(self._derive_goal_triggers(run_id))
+        created.extend(self._derive_phase08_goal_triggers(run_id))
         created.extend(self._derive_decision_triggers(run_id))
+        created.extend(self._derive_phase07_entity_triggers(run_id))
         created.extend(self._derive_run_triggers(run_id))
         return TriggerDerivationResult(created=created)
 
@@ -116,6 +126,43 @@ class TriggerEngine:
                 derived.append(trigger)
         return derived
 
+    def _derive_phase08_goal_triggers(self, run_id: str) -> list[Trigger]:
+        derived: list[Trigger] = []
+        for goal in self.goal_repository.list_by_run(run_id):
+            criteria = goal.validation_criteria or {}
+            mappings = [
+                ("phase08_repo_context", TriggerType.GOAL_NEEDS_REPO_CONTEXT),
+                ("phase08_pr_context", TriggerType.GOAL_NEEDS_PR_CONTEXT),
+                ("phase08_prototype", TriggerType.TECHNICAL_UNKNOWN_REQUIRES_PROTOTYPE),
+            ]
+            for criteria_key, trigger_type in mappings:
+                payload = criteria.get(criteria_key)
+                if not isinstance(payload, dict) or not bool(payload.get("enabled", True)):
+                    continue
+                if not self._trigger_enabled(trigger_type.value):
+                    continue
+                dedupe_key = f"phase08:{criteria_key}:{goal.id}:{payload.get('dedupe_key') or 'v1'}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=trigger_type,
+                    source_type="goal",
+                    source_id=goal.id,
+                    dedupe_key=dedupe_key,
+                    reason=str(payload.get("reason") or f"Goal {goal.title} requires {criteria_key}."),
+                    payload={
+                        "goal_id": goal.id,
+                        "goal_title": goal.title,
+                        "target": payload.get("target") or ".",
+                        "query": payload.get("query") or goal.title,
+                        "objective": payload.get("objective") or goal.title,
+                        "hypotheses": payload.get("hypotheses") or [],
+                        "source_refs": payload.get("source_refs") or [],
+                    },
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+        return derived
+
     def _derive_run_triggers(self, run_id: str) -> list[Trigger]:
         if not self._trigger_enabled(TriggerType.ALL_REQUIRED_GOALS_VALIDATED.value):
             return []
@@ -137,6 +184,171 @@ class TriggerEngine:
             payload={"goal_ids": [goal.id for goal in required_goals]},
         )
         return [trigger] if trigger is not None else []
+
+    def _derive_phase07_entity_triggers(self, run_id: str) -> list[Trigger]:
+        derived: list[Trigger] = []
+
+        if self._trigger_enabled(TriggerType.WORK_SESSION_COMPLETED.value):
+            work_sessions = self.session.scalars(
+                select(WorkSession).where(WorkSession.run_id == run_id, WorkSession.status == WorkSessionStatus.COMPLETED)
+            ).all()
+            for work_session in work_sessions:
+                dedupe_key = f"work_session:{work_session.id}:{work_session.status.value}:{work_session.dedupe_key or 'v1'}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.WORK_SESSION_COMPLETED,
+                    source_type="work_session",
+                    source_id=work_session.id,
+                    dedupe_key=dedupe_key,
+                    reason=f"Work session {work_session.title} completed.",
+                    payload={
+                        "work_session_id": work_session.id,
+                        "goal_id": work_session.goal_id,
+                        "domain": work_session.domain,
+                        "session_type": work_session.session_type,
+                    },
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.DECISION_VALIDATED.value):
+            for decision in self.decision_repository.list_by_run(run_id):
+                if decision.status != DecisionStatus.VALIDATED:
+                    continue
+                dedupe_key = f"decision:{decision.id}:validated:{decision.validated_at.isoformat() if decision.validated_at else decision.created_at.isoformat()}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.DECISION_VALIDATED,
+                    source_type="decision",
+                    source_id=decision.id,
+                    dedupe_key=dedupe_key,
+                    reason=f"Decision {decision.title} validated.",
+                    payload={"decision_id": decision.id, "goal_id": decision.goal_id, "decision_type": decision.decision_type.value},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.DECISION_SUPERSEDED.value):
+            for decision in self.decision_repository.list_by_run(run_id):
+                if decision.status != DecisionStatus.SUPERSEDED:
+                    continue
+                dedupe_key = f"decision:{decision.id}:superseded"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.DECISION_SUPERSEDED,
+                    source_type="decision",
+                    source_id=decision.id,
+                    dedupe_key=dedupe_key,
+                    reason=f"Decision {decision.title} superseded.",
+                    payload={"decision_id": decision.id, "goal_id": decision.goal_id, "decision_type": decision.decision_type.value},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.ARTIFACT_VERSION_CREATED.value):
+            artifact_version_rows = self.session.execute(
+                select(ArtifactVersion, Artifact)
+                .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
+                .where(Artifact.run_id == run_id)
+            ).all()
+            for version, artifact in artifact_version_rows:
+                if artifact.artifact_family != "v1" and artifact.artifact_type != ArtifactType.FINAL_REPORT_READINESS:
+                    continue
+                dedupe_key = f"artifact_version:{version.id}:{version.source_hash}:{version.contract_version}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.ARTIFACT_VERSION_CREATED,
+                    source_type="artifact_version",
+                    source_id=version.id,
+                    dedupe_key=dedupe_key,
+                    reason=f"Artifact version {version.title} created.",
+                    payload={"artifact_version_id": version.id, "artifact_id": version.artifact_id, "goal_id": None},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.REVIEW_REPORT_CREATED.value):
+            review_sessions = self.session.scalars(
+                select(AgentSession).where(AgentSession.run_id == run_id, AgentSession.output_contract == "review_report")
+            ).all()
+            for session in review_sessions:
+                if not session.output_payload:
+                    continue
+                has_memory_signal = bool(session.output_payload.get("second_brain_candidates")) or bool(
+                    session.output_payload.get("contradictions")
+                ) or bool(session.output_payload.get("risks"))
+                if not has_memory_signal:
+                    continue
+                dedupe_key = f"review_report:{session.id}:{session.source_hash or session.updated_at.isoformat()}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.REVIEW_REPORT_CREATED,
+                    source_type="agent_session",
+                    source_id=session.id,
+                    dedupe_key=dedupe_key,
+                    reason="Review report created.",
+                    payload={"agent_session_id": session.id, "workflow_action_id": session.workflow_action_id},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.DISCUSSION_COMPLETED.value):
+            discussions = self.session.scalars(select(Discussion).where(Discussion.run_id == run_id)).all()
+            for discussion in discussions:
+                if discussion.status.value != "completed":
+                    continue
+                dedupe_key = f"discussion:{discussion.id}:{discussion.rounds_completed}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.DISCUSSION_COMPLETED,
+                    source_type="discussion",
+                    source_id=discussion.id,
+                    dedupe_key=dedupe_key,
+                    reason=f"Discussion {discussion.title} completed.",
+                    payload={"discussion_id": discussion.id, "goal_id": discussion.goal_id},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.ARBITRATION_COMPLETED.value):
+            arbitration_sessions = self.session.scalars(
+                select(AgentSession).where(AgentSession.run_id == run_id, AgentSession.output_contract == "arbitration_result")
+            ).all()
+            for session in arbitration_sessions:
+                if not session.output_payload:
+                    continue
+                dedupe_key = f"arbitration:{session.id}:{session.source_hash or session.updated_at.isoformat()}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.ARBITRATION_COMPLETED,
+                    source_type="agent_session",
+                    source_id=session.id,
+                    dedupe_key=dedupe_key,
+                    reason="Arbitration result created.",
+                    payload={"agent_session_id": session.id, "workflow_action_id": session.workflow_action_id},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        if self._trigger_enabled(TriggerType.FINAL_REPORT_READINESS_CREATED.value):
+            readiness_artifacts = self.session.scalars(
+                select(Artifact).where(Artifact.run_id == run_id, Artifact.artifact_type == ArtifactType.FINAL_REPORT_READINESS)
+            ).all()
+            for artifact in readiness_artifacts:
+                dedupe_key = f"final_report_readiness:{artifact.id}:{artifact.current_version_id or 'v1'}"
+                trigger = self._create_trigger_if_missing(
+                    run_id=run_id,
+                    trigger_type=TriggerType.FINAL_REPORT_READINESS_CREATED,
+                    source_type="artifact",
+                    source_id=artifact.id,
+                    dedupe_key=dedupe_key,
+                    reason=f"Final report readiness artifact {artifact.name} available.",
+                    payload={"artifact_id": artifact.id, "goal_id": artifact.goal_id},
+                )
+                if trigger is not None:
+                    derived.append(trigger)
+
+        return derived
 
     def _create_trigger_if_missing(
         self,

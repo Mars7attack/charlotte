@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/second-brain-reflect-report.schema.json",
+  "title": "SecondBrainReflectReport",
+  "type": "object",
+  "required": ["notes_count", "links_count", "patterns", "proposed_actions"],
+  "properties": {
+    "notes_count": { "type": "integer" },
+    "links_count": { "type": "integer" },
+    "stale_handoffs": { "type": "array", "items": { "type": "string" } },
+    "orphan_notes": { "type": "array", "items": { "type": "string" } },
+    "stale_notes": { "type": "array", "items": { "type": "string" } },
+    "patterns": { "type": "array", "items": { "type": "object" } },
+    "proposed_actions": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

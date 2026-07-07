@@ -186,7 +186,7 @@ class RoleSnapshotRepository:
         return self.session.scalar(
             select(RoleSnapshot)
             .where(RoleSnapshot.run_id == run_id, RoleSnapshot.role == role)
-            .order_by(RoleSnapshot.created_at.desc(), RoleSnapshot.id.desc())
+            .order_by(RoleSnapshot.is_current.desc(), RoleSnapshot.created_at.desc(), RoleSnapshot.id.desc())
         )
 
 

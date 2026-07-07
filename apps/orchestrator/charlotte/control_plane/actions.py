@@ -11,6 +11,11 @@ EXECUTABLE_ACTION_TYPES: set[WorkflowActionType] = {
     WorkflowActionType.DECISION_ARBITRATION,
     WorkflowActionType.ARTIFACT_REVISION,
     WorkflowActionType.RUN_FINALIZATION,
+    WorkflowActionType.CONTEXT_COMPRESSION,
+    WorkflowActionType.SECOND_BRAIN_UPDATE,
+    WorkflowActionType.REPO_EXPLORATION,
+    WorkflowActionType.PROTOTYPE_TASK,
+    WorkflowActionType.RESEARCH_TASK,
 }
 
 

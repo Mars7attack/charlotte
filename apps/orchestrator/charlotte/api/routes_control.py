@@ -10,20 +10,27 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlotte.agents.project_director import ensure_project_director_agent
+from charlotte.artifacts.idempotency import stable_hash
 from charlotte.config.settings import get_settings
+from charlotte.control_plane import RunCoordinator
 from charlotte.goals.engine import GoalEngine
 from charlotte.persistence.db import get_db_session
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
     Artifact,
     Decision,
+    EventType,
     Goal,
     GoalPriority,
     GoalStatus,
     RoleSnapshot,
     Run,
     Trigger,
+    TriggerStatus,
+    TriggerType,
     WorkflowAction,
+    WorkflowActionStatus,
+    WorkflowActionType,
     WorkSession,
 )
 
@@ -41,6 +48,20 @@ class GoalCreateRequest(BaseModel):
     initial_status: GoalStatus = GoalStatus.NOT_STARTED
 
 
+class ContextCompressionRequest(BaseModel):
+    mode: str = "state_digest"
+    source_type: str = "run"
+    source_id: str | None = None
+    goal_id: str | None = None
+
+
+class SecondBrainUpdateRequest(BaseModel):
+    update_kind: str = "update"
+    source_type: str = "run"
+    source_id: str | None = None
+    context_pack_id: str | None = None
+
+
 def model_to_dict(model: Any) -> dict[str, Any]:
     return jsonable_encoder(
         {
@@ -53,6 +74,39 @@ def model_to_dict(model: Any) -> dict[str, Any]:
 def _internal_api_enabled() -> None:
     if not get_settings().enable_internal_control_api:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal control API is disabled.")
+
+
+def _existing_trigger(
+    *,
+    session: Session,
+    run_id: str,
+    trigger_type: TriggerType,
+    source_type: str,
+    source_id: str,
+    dedupe_key: str,
+) -> Trigger | None:
+    return session.scalar(
+        select(Trigger).where(
+            Trigger.run_id == run_id,
+            Trigger.trigger_type == trigger_type,
+            Trigger.source_type == source_type,
+            Trigger.source_id == source_id,
+            Trigger.dedupe_key == dedupe_key,
+        )
+    )
+
+
+def _existing_actions_for_trigger(
+    *,
+    session: Session,
+    trigger_id: str,
+    action_type: WorkflowActionType,
+) -> list[WorkflowAction]:
+    return session.scalars(
+        select(WorkflowAction)
+        .where(WorkflowAction.trigger_id == trigger_id, WorkflowAction.action_type == action_type)
+        .order_by(WorkflowAction.created_at.asc())
+    ).all()
 
 
 @router.get("/{run_id}/goals")
@@ -154,3 +208,154 @@ def get_control_plane(run_id: str, session: Session = Depends(get_db_session)) -
         "artifacts": [model_to_dict(artifact) for artifact in artifacts],
         "role_snapshots": [model_to_dict(snapshot) for snapshot in role_snapshots],
     }
+
+
+@router.post("/{run_id}/context/compress", status_code=status.HTTP_201_CREATED)
+def request_context_compression(
+    run_id: str,
+    payload: ContextCompressionRequest,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    settings = get_settings()
+    event_store = EventStore(session)
+    source_id = payload.source_id or run_id
+    dedupe_key = stable_hash(
+        {
+            "run_id": run_id,
+            "trigger_type": "context_compression_requested",
+            "mode": payload.mode,
+            "source_type": payload.source_type,
+            "source_id": source_id,
+        }
+    )
+    existing = _existing_trigger(
+        session=session,
+        run_id=run_id,
+        trigger_type=TriggerType.CONTEXT_COMPRESSION_REQUESTED,
+        source_type=payload.source_type,
+        source_id=source_id,
+        dedupe_key=dedupe_key,
+    )
+    if existing is not None:
+        return {
+            "trigger": model_to_dict(existing),
+            "workflow_actions": [
+                model_to_dict(action)
+                for action in _existing_actions_for_trigger(
+                    session=session,
+                    trigger_id=existing.id,
+                    action_type=WorkflowActionType.CONTEXT_COMPRESSION,
+                )
+            ],
+        }
+    trigger = Trigger(
+        run_id=run_id,
+        source_event_id=None,
+        trigger_type=TriggerType.CONTEXT_COMPRESSION_REQUESTED,
+        source_type=payload.source_type,
+        source_id=source_id,
+        dedupe_key=dedupe_key,
+        status=TriggerStatus.OPEN,
+        reason=f"Manual context compression requested for mode {payload.mode}.",
+        payload={"mode": payload.mode, "goal_id": payload.goal_id},
+    )
+    session.add(trigger)
+    session.flush()
+    event_store.append_event(
+        run_id=run_id,
+        source_type="trigger",
+        source_id=trigger.id,
+        event_type=EventType.CONTEXT_COMPRESSION_REQUESTED,
+        summary=trigger.reason,
+        payload={"trigger_id": trigger.id, "mode": payload.mode},
+    )
+    coordinator = RunCoordinator(
+        session=session,
+        settings=settings,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=session, settings=settings, event_store=event_store),
+    )
+    result = coordinator.coordinate_run(run_id)
+    session.commit()
+    actions = [model_to_dict(action) for action in result.created_actions if action.action_type == WorkflowActionType.CONTEXT_COMPRESSION]
+    return {"trigger": model_to_dict(trigger), "workflow_actions": actions}
+
+
+@router.post("/{run_id}/second-brain/update", status_code=status.HTTP_201_CREATED)
+def request_second_brain_update(
+    run_id: str,
+    payload: SecondBrainUpdateRequest,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    settings = get_settings()
+    event_store = EventStore(session)
+    source_id = payload.source_id or run_id
+    dedupe_key = stable_hash(
+        {
+            "run_id": run_id,
+            "trigger_type": "second_brain_update_requested",
+            "update_kind": payload.update_kind,
+            "source_type": payload.source_type,
+            "source_id": source_id,
+            "context_pack_id": payload.context_pack_id,
+        }
+    )
+    existing = _existing_trigger(
+        session=session,
+        run_id=run_id,
+        trigger_type=TriggerType.SECOND_BRAIN_UPDATE_REQUESTED,
+        source_type=payload.source_type,
+        source_id=source_id,
+        dedupe_key=dedupe_key,
+    )
+    if existing is not None:
+        return {
+            "trigger": model_to_dict(existing),
+            "workflow_actions": [
+                model_to_dict(action)
+                for action in _existing_actions_for_trigger(
+                    session=session,
+                    trigger_id=existing.id,
+                    action_type=WorkflowActionType.SECOND_BRAIN_UPDATE,
+                )
+            ],
+        }
+    trigger = Trigger(
+        run_id=run_id,
+        source_event_id=None,
+        trigger_type=TriggerType.SECOND_BRAIN_UPDATE_REQUESTED,
+        source_type=payload.source_type,
+        source_id=source_id,
+        dedupe_key=dedupe_key,
+        status=TriggerStatus.OPEN,
+        reason=f"Manual Second Brain update requested for kind {payload.update_kind}.",
+        payload={"update_kind": payload.update_kind, "context_pack_id": payload.context_pack_id},
+    )
+    session.add(trigger)
+    session.flush()
+    event_store.append_event(
+        run_id=run_id,
+        source_type="trigger",
+        source_id=trigger.id,
+        event_type=EventType.SECOND_BRAIN_UPDATE_REQUESTED,
+        summary=trigger.reason,
+        payload={"trigger_id": trigger.id, "update_kind": payload.update_kind},
+    )
+    coordinator = RunCoordinator(
+        session=session,
+        settings=settings,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=session, settings=settings, event_store=event_store),
+    )
+    result = coordinator.coordinate_run(run_id)
+    session.commit()
+    actions = [model_to_dict(action) for action in result.created_actions if action.action_type == WorkflowActionType.SECOND_BRAIN_UPDATE]
+    return {"trigger": model_to_dict(trigger), "workflow_actions": actions}

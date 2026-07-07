@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/second-brain-boot-context.schema.json",
+  "title": "SecondBrainBootContext",
+  "type": "object",
+  "required": ["conventions", "state_of_the_union", "briefing", "invariants"],
+  "properties": {
+    "conventions": { "type": "string" },
+    "state_of_the_union": { "type": "string" },
+    "briefing": { "type": "string" },
+    "invariants": { "type": "string" },
+    "handoffs": { "type": "array", "items": { "type": "string" } },
+    "note_refs": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

@@ -1,22 +1,58 @@
+policy_version: phase08.v1
 capabilities:
+  read_artifacts:
+    enabled: true
+    description: Read bounded artifact manifests from a sandbox session.
+  write_artifacts:
+    enabled: true
+    description: Write bounded artifacts inside the sandbox artifacts directory.
+  read_repo:
+    enabled: true
+    description: Inspect repository files and diffs read-only.
+  write_workspace:
+    enabled: true
+    description: Write only inside a sandbox workspace.
   run_shell:
     enabled: true
-    description: Execute the Phase 01 sandbox smoke command only.
-  read_file:
+    description: Execute shell commands only when explicitly granted and reasoned.
+  run_tests:
     enabled: true
-    description: Read files inside the sandbox root.
-  write_file:
+    description: Execute test commands inside the sandbox workspace.
+  install_packages:
+    enabled: false
+    description: Install packages only with package_registry network scope.
+  web_search:
     enabled: true
-    description: Write files inside the sandbox root.
-  list_files:
+    description: Route web research through an observable tool, never sandbox free network.
+  network_access:
+    enabled: false
+    default_scope: none
+    allowed_scopes: [none, github_api, package_registry]
+    refused_scopes: [free]
+  git_commit:
     enabled: true
-    description: List files inside the sandbox root.
-  synthesize_product_scope:
+    description: Commit only on dedicated Charlotte branches.
+  git_push:
     enabled: true
-    description: Produce a structured product rollup from a constrained context pack.
-  synthesize_architecture:
+    description: Push only dedicated Charlotte branches, never main/master or force push.
+  get_state_digest:
     enabled: true
-    description: Produce a structured technical rollup from a constrained context pack.
-  review_rollups:
+  get_recent_events:
     enabled: true
-    description: Compare Product and CTO rollups and emit a minimal review contract.
+  get_metrics_snapshot:
+    enabled: true
+denylist:
+  - access_secrets
+  - deploy
+  - merge_pr
+  - force_push
+  - delete_branch
+  - network_free
+  - host_filesystem_write
+presets:
+  context_only: [get_state_digest, get_recent_events, get_metrics_snapshot]
+  research: [web_search, get_state_digest, get_recent_events]
+  repo_review: [read_repo, get_state_digest, get_recent_events]
+  prototype: [read_repo, write_workspace, read_artifacts, write_artifacts, run_tests]
+  dev_exec: [read_repo, write_workspace, read_artifacts, write_artifacts, run_tests, run_shell]
+  dangerous_manual_only: []

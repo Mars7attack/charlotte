@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/schemas/prototype_report.schema.json",
+  "title": "Prototype Report",
+  "type": "object",
+  "required": ["objective", "hypotheses", "files_created_or_modified", "commands", "test_results", "artifacts", "limitations", "risks", "next_recommended_step", "source_refs"],
+  "properties": {
+    "objective": { "type": "string" },
+    "hypotheses": { "type": "array", "items": { "type": "string" } },
+    "files_created_or_modified": { "type": "array", "items": { "type": "string" } },
+    "dependencies_installed": { "type": "array", "items": { "type": "string" } },
+    "commands": { "type": "array", "items": { "type": "object" } },
+    "test_results": { "type": "object" },
+    "artifacts": { "type": "array", "items": { "type": "object" } },
+    "snapshot": { "type": ["object", "null"] },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "next_recommended_step": { "type": "string" },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

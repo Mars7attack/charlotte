@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/schemas/sandbox_artifact_manifest.schema.json",
+  "title": "Sandbox Artifact Manifest",
+  "type": "object",
+  "required": ["manifest"],
+  "properties": {
+    "manifest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["relative_path", "size_bytes", "content_hash", "mime_type"],
+        "properties": {
+          "relative_path": { "type": "string" },
+          "size_bytes": { "type": "integer", "minimum": 0 },
+          "content_hash": { "type": "string" },
+          "mime_type": { "type": "string" },
+          "source_command_id": { "type": ["string", "null"] },
+          "preview": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

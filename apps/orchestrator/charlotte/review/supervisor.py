@@ -630,23 +630,40 @@ class ReviewSupervisorService:
             .where(RoleSnapshot.run_id == run.id, RoleSnapshot.role == RoleSnapshotRole.REVIEW_SUPERVISOR)
             .order_by(RoleSnapshot.created_at.desc(), RoleSnapshot.id.desc())
         )
+        snapshot_content = {
+            "direction": report.get("final_recommendation"),
+            "decisions_validated": [],
+            "decisions_proposed": report.get("decision_questions", []),
+            "constraints": goal.validation_criteria,
+            "open_questions": report.get("missing_elements", []),
+            "blockers": report.get("contradictions", []),
+            "quality_signal": report.get("overall_signal"),
+            "references": {
+                "context_pack_id": context_pack_id,
+                "review_agent_session_id": review_agent_session_id,
+            },
+            "obsolete_context_to_ignore": [],
+        }
+        source_hash = stable_hash(snapshot_content)
+        if previous_snapshot is not None:
+            previous_snapshot.is_current = False
+            previous_snapshot.superseded_at = now_utc()
+            self.event_store.append_event(
+                run_id=run.id,
+                source_type="role_snapshot",
+                source_id=previous_snapshot.id,
+                event_type=EventType.ROLE_SNAPSHOT_SUPERSEDED,
+                summary="Review Supervisor role snapshot superseded.",
+                payload={"role_snapshot_id": previous_snapshot.id, "role": RoleSnapshotRole.REVIEW_SUPERVISOR.value},
+            )
         snapshot = RoleSnapshot(
             run_id=run.id,
             role=RoleSnapshotRole.REVIEW_SUPERVISOR,
-            content={
-                "direction": report.get("final_recommendation"),
-                "decisions_validated": [],
-                "decisions_proposed": report.get("decision_questions", []),
-                "constraints": goal.validation_criteria,
-                "open_questions": report.get("missing_elements", []),
-                "blockers": report.get("contradictions", []),
-                "quality_signal": report.get("overall_signal"),
-                "references": {
-                    "context_pack_id": context_pack_id,
-                    "review_agent_session_id": review_agent_session_id,
-                },
-                "obsolete_context_to_ignore": [],
-            },
+            content=snapshot_content,
+            source_refs=[],
+            source_hash=source_hash,
+            contract_version="phase07.v1",
+            is_current=True,
             token_estimate=max(1, len(str(report)) // 4),
             supersedes_snapshot_id=previous_snapshot.id if previous_snapshot is not None else None,
         )

@@ -20,8 +20,11 @@ from charlotte.persistence.models import (
     Goal,
     RoleSnapshot,
     Run,
+    StateDigest,
     WorkSession,
 )
+from charlotte.context.source_packs import build_source_aware_ref, with_source_awareness
+from charlotte.context.retrieval import SecondBrainRetrieval
 from charlotte.second_brain.store import SecondBrainStore
 
 
@@ -34,6 +37,7 @@ class DomainContextBuilder:
         self.session = session
         self.event_store = event_store
         self.second_brain = second_brain
+        self.retrieval = SecondBrainRetrieval(session=session, store=second_brain)
 
     def build_task_pack(
         self,
@@ -62,6 +66,15 @@ class DomainContextBuilder:
             select(Event).where(Event.run_id == run.id).order_by(Event.created_at.desc()).limit(6)
         ).all()
         memory_hits = self.second_brain.search(run.initial_prompt, limit=3)
+        boot_context = self.second_brain.build_boot_context(max_handoffs=2)
+        self.event_store.append_event(
+            run_id=run.id,
+            source_type="second_brain",
+            source_id=run.id,
+            event_type=EventType.SECOND_BRAIN_SEARCH_EXECUTED,
+            summary="Second Brain search executed while building a task pack.",
+            payload={"query": run.initial_prompt[:240], "results": len(memory_hits)},
+        )
 
         payload = {
             "schema_name": "context_pack",
@@ -121,6 +134,7 @@ class DomainContextBuilder:
                 }
                 for event in reversed(recent_events)
             ],
+            "boot_context": boot_context,
             "memory_hits": memory_hits,
         }
         input_sources = [
@@ -419,6 +433,47 @@ class DomainContextBuilder:
         input_sources: list[str],
         payload: dict[str, Any],
     ) -> ContextPack:
+        latest_digest = self.session.scalar(
+            select(StateDigest)
+            .where(StateDigest.run_id == run_id, StateDigest.is_current.is_(True))
+            .order_by(StateDigest.created_at.desc(), StateDigest.id.desc())
+        )
+        retrieval = self.retrieval.retrieve(
+            run_id=run_id,
+            role=str(payload.get("role") or "project_director"),
+            task=str(payload.get("initial_prompt") or payload.get("goal", {}).get("title") or context_type.value),
+            goal_id=goal_id,
+            source_refs=input_sources,
+            limit=3,
+        )
+        payload = with_source_awareness(
+            payload,
+            second_brain_refs=[
+                build_source_aware_ref(
+                    source_type="second_brain_note",
+                    source_id=str(note.get("note_key") or ""),
+                    hash_value=str(note.get("content_hash") or ""),
+                    status=str(note.get("status") or ""),
+                    priority=3,
+                )
+                for note in retrieval["second_brain_notes"]
+            ],
+            compression_refs=(
+                [
+                    build_source_aware_ref(
+                        source_type="state_digest",
+                        source_id=latest_digest.id,
+                        version=latest_digest.contract_version,
+                        hash_value=latest_digest.source_hash,
+                        status="current",
+                        priority=1,
+                    )
+                ]
+                if latest_digest is not None
+                else []
+            ),
+            stale_context_warnings=retrieval["stale_context_warnings"],
+        )
         content = _serialize_payload(payload)
         pack = ContextPack(
             run_id=run_id,
@@ -445,6 +500,15 @@ class DomainContextBuilder:
                 "token_estimate": pack.token_estimate,
             },
         )
+        if payload.get("boot_context"):
+            self.event_store.append_event(
+                run_id=run_id,
+                source_type="second_brain",
+                source_id=pack.id,
+                event_type=EventType.SECOND_BRAIN_BOOT_CONTEXT_CREATED,
+                summary="Second Brain boot context created for a context pack.",
+                payload={"context_pack_id": pack.id, "context_type": context_type.value},
+            )
         return pack
 
     def _merge_list_values(self, *reports: dict[str, Any] | None, key: str) -> list[Any]:

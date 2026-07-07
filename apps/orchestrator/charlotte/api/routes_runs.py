@@ -34,11 +34,17 @@ from charlotte.persistence.models import (
     GoalPriority,
     KnowledgeAtom,
     ModelCall,
+    RepoTask,
     RoleSnapshot,
     Run,
     RunStatus,
+    SandboxArtifact,
+    SandboxCommand,
     SandboxSession,
+    SecondBrainLink,
+    SecondBrainNote,
     SecondBrainUpdate,
+    StateDigest,
     ToolCall,
     Trigger,
     WorkflowAction,
@@ -46,6 +52,7 @@ from charlotte.persistence.models import (
     WorkflowActionType,
     WorkSession,
 )
+from charlotte.second_brain.store import SecondBrainStore
 from charlotte.workers.jobs import start_run
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -129,8 +136,10 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
         status=RunStatus.CREATED,
         global_goal=global_goal,
         config={
-            "phase": "06",
+            "phase": "08",
             "graph_mode": "bootstrap_observable" if is_bootstrap else "goal_control_plane",
+            "sandbox_provider": settings.sandbox_provider,
+            "network_access": "none",
         },
         budget_tokens=payload.budget_tokens,
         budget_cost=payload.budget_cost,
@@ -179,9 +188,13 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
             selectinload(Run.context_packs),
             selectinload(Run.model_calls),
             selectinload(Run.sandbox_sessions).selectinload(SandboxSession.commands),
+            selectinload(Run.sandbox_artifacts),
             selectinload(Run.capability_grants),
+            selectinload(Run.repo_tasks),
             selectinload(Run.knowledge_atoms),
             selectinload(Run.second_brain_updates),
+            selectinload(Run.second_brain_notes),
+            selectinload(Run.state_digests),
             selectinload(Run.triggers),
             selectinload(Run.workflow_actions),
             selectinload(Run.work_sessions),
@@ -202,7 +215,10 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
         "context_pack_count": len(run.context_packs),
         "model_call_count": len(run.model_calls),
         "sandbox_session_count": len(run.sandbox_sessions),
+        "sandbox_artifact_count": len(run.sandbox_artifacts),
+        "repo_task_count": len(run.repo_tasks),
         "knowledge_atom_count": len(run.knowledge_atoms),
+        "second_brain_note_count": len(run.second_brain_notes),
         "trigger_count": len(run.triggers),
         "workflow_action_count": len(run.workflow_actions),
         "work_session_count": len(run.work_sessions),
@@ -215,6 +231,7 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
         "artifact_revision_count": sum(
             1 for artifact in run.artifacts for version in artifact.versions if getattr(version, "revised_from_version_id", None)
         ),
+        "state_digest_count": len(run.state_digests),
         "role_snapshot_count": len(run.role_snapshots),
         "tool_call_count": len(run.tool_calls),
     }
@@ -993,6 +1010,85 @@ def get_sandbox(run_id: str, session: Session = Depends(get_db_session)) -> dict
     }
 
 
+@router.get("/{run_id}/sandboxes")
+def get_sandboxes(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    sessions = session.scalars(
+        select(SandboxSession)
+        .where(SandboxSession.run_id == run_id)
+        .options(
+            selectinload(SandboxSession.commands),
+            selectinload(SandboxSession.artifacts),
+            selectinload(SandboxSession.tool_calls),
+        )
+        .order_by(SandboxSession.started_at.asc(), SandboxSession.id.asc())
+    ).all()
+    return {
+        "sandbox_sessions": [
+            {
+                **model_to_dict(sandbox),
+                "commands": [model_to_dict(command) for command in sandbox.commands],
+                "artifacts": [model_to_dict(artifact) for artifact in sandbox.artifacts],
+                "tool_call_ids": [tool_call.id for tool_call in sandbox.tool_calls],
+            }
+            for sandbox in sessions
+        ]
+    }
+
+
+@router.get("/{run_id}/sandboxes/{sandbox_session_id}/commands")
+def get_sandbox_commands(
+    run_id: str,
+    sandbox_session_id: str,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    sandbox = session.scalar(select(SandboxSession).where(SandboxSession.run_id == run_id, SandboxSession.id == sandbox_session_id))
+    if sandbox is None:
+        raise HTTPException(status_code=404, detail="Sandbox session not found")
+    commands = session.scalars(
+        select(SandboxCommand)
+        .where(SandboxCommand.sandbox_session_id == sandbox_session_id)
+        .order_by(SandboxCommand.created_at.asc())
+    ).all()
+    return {"commands": [model_to_dict(command) for command in commands]}
+
+
+@router.get("/{run_id}/sandboxes/{sandbox_session_id}/artifacts")
+def get_sandbox_artifacts(
+    run_id: str,
+    sandbox_session_id: str,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    sandbox = session.scalar(select(SandboxSession).where(SandboxSession.run_id == run_id, SandboxSession.id == sandbox_session_id))
+    if sandbox is None:
+        raise HTTPException(status_code=404, detail="Sandbox session not found")
+    artifacts = session.scalars(
+        select(SandboxArtifact)
+        .where(SandboxArtifact.sandbox_session_id == sandbox_session_id)
+        .order_by(SandboxArtifact.created_at.asc())
+    ).all()
+    return {"artifacts": [model_to_dict(artifact) for artifact in artifacts]}
+
+
+@router.get("/{run_id}/tool-calls")
+def get_tool_calls(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    calls = session.scalars(select(ToolCall).where(ToolCall.run_id == run_id).order_by(ToolCall.created_at.asc())).all()
+    return {"tool_calls": [model_to_dict(call) for call in calls]}
+
+
+@router.get("/{run_id}/capability-grants")
+def get_capability_grants(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    grants = session.scalars(
+        select(CapabilityGrant).where(CapabilityGrant.run_id == run_id).order_by(CapabilityGrant.created_at.asc())
+    ).all()
+    return {"capability_grants": [model_to_dict(grant) for grant in grants]}
+
+
+@router.get("/{run_id}/repo-tasks")
+def get_repo_tasks(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    tasks = session.scalars(select(RepoTask).where(RepoTask.run_id == run_id).order_by(RepoTask.created_at.asc())).all()
+    return {"repo_tasks": [model_to_dict(task) for task in tasks]}
+
+
 @router.get("/{run_id}/memory")
 def get_memory(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
     atoms = session.scalars(
@@ -1004,4 +1100,158 @@ def get_memory(run_id: str, session: Session = Depends(get_db_session)) -> dict[
     return {
         "knowledge_atoms": [model_to_dict(atom) for atom in atoms],
         "second_brain_updates": [model_to_dict(update) for update in updates],
+    }
+
+
+@router.get("/{run_id}/second-brain")
+def get_second_brain(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    atoms = session.scalars(
+        select(KnowledgeAtom).where(KnowledgeAtom.run_id == run_id).order_by(KnowledgeAtom.created_at.asc())
+    ).all()
+    updates = session.scalars(
+        select(SecondBrainUpdate).where(SecondBrainUpdate.run_id == run_id).order_by(SecondBrainUpdate.created_at.asc())
+    ).all()
+    notes = session.scalars(
+        select(SecondBrainNote).where(SecondBrainNote.run_id == run_id).order_by(SecondBrainNote.created_at.asc())
+    ).all()
+    links = session.scalars(
+        select(SecondBrainLink).where(SecondBrainLink.run_id == run_id).order_by(SecondBrainLink.created_at.asc())
+    ).all()
+    store = SecondBrainStore(get_settings().second_brain_path)
+    return {
+        "store_status": store.verify_store(),
+        "knowledge_atoms": [model_to_dict(atom) for atom in atoms],
+        "second_brain_updates": [model_to_dict(update) for update in updates],
+        "second_brain_notes": [model_to_dict(note) for note in notes],
+        "second_brain_links": [model_to_dict(link) for link in links],
+    }
+
+
+@router.get("/{run_id}/second-brain/atoms")
+def get_second_brain_atoms(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    atoms = session.scalars(
+        select(KnowledgeAtom).where(KnowledgeAtom.run_id == run_id).order_by(KnowledgeAtom.created_at.asc())
+    ).all()
+    return {"knowledge_atoms": [model_to_dict(atom) for atom in atoms]}
+
+
+@router.get("/{run_id}/second-brain/updates")
+def get_second_brain_updates(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    updates = session.scalars(
+        select(SecondBrainUpdate).where(SecondBrainUpdate.run_id == run_id).order_by(SecondBrainUpdate.created_at.asc())
+    ).all()
+    return {"second_brain_updates": [model_to_dict(update) for update in updates]}
+
+
+@router.get("/{run_id}/second-brain/notes")
+def get_second_brain_notes(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    notes = session.scalars(
+        select(SecondBrainNote).where(SecondBrainNote.run_id == run_id).order_by(SecondBrainNote.created_at.asc())
+    ).all()
+    return {"second_brain_notes": [model_to_dict(note) for note in notes]}
+
+
+@router.get("/{run_id}/second-brain/notes/{note_id}")
+def get_second_brain_note(run_id: str, note_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    note = session.scalar(select(SecondBrainNote).where(SecondBrainNote.run_id == run_id, SecondBrainNote.id == note_id))
+    if note is None:
+        raise HTTPException(status_code=404, detail="Second Brain note not found")
+    return {"second_brain_note": model_to_dict(note)}
+
+
+@router.get("/{run_id}/second-brain/search")
+def search_second_brain(
+    run_id: str,
+    q: str,
+    limit: int = 5,
+    scope: str = "run",
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if scope not in {"run", "global"}:
+        raise HTTPException(status_code=422, detail="scope must be 'run' or 'global'")
+    store = SecondBrainStore(get_settings().second_brain_path)
+    allowed_note_keys: set[str] | None = None
+    if scope == "run":
+        allowed_note_keys = {
+            note_key
+            for note_key in session.scalars(
+                select(SecondBrainNote.note_key).where(SecondBrainNote.run_id == run_id)
+            ).all()
+        }
+    return {
+        "results": store.search(
+            q,
+            limit=limit,
+            link_depth=1,
+            allowed_note_keys=allowed_note_keys,
+        ),
+        "scope": scope,
+    }
+
+
+@router.get("/{run_id}/second-brain/reflect")
+def get_second_brain_reflect(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    updates = session.scalars(
+        select(SecondBrainUpdate)
+        .where(SecondBrainUpdate.run_id == run_id, SecondBrainUpdate.update_kind == "reflect")
+        .order_by(SecondBrainUpdate.created_at.desc())
+    ).all()
+    return {"reflect_reports": [model_to_dict(update) for update in updates]}
+
+
+@router.get("/{run_id}/context/state-digest")
+def get_state_digest(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    digests = session.scalars(select(StateDigest).where(StateDigest.run_id == run_id).order_by(StateDigest.created_at.asc())).all()
+    current = next((digest for digest in reversed(digests) if digest.is_current), None)
+    return {
+        "current_state_digest": model_to_dict(current) if current else None,
+        "state_digests": [model_to_dict(digest) for digest in digests],
+    }
+
+
+@router.get("/{run_id}/context/compressions")
+def get_context_compressions(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    actions = session.scalars(
+        select(WorkflowAction)
+        .where(WorkflowAction.run_id == run_id, WorkflowAction.action_type == WorkflowActionType.CONTEXT_COMPRESSION)
+        .order_by(WorkflowAction.created_at.asc())
+    ).all()
+    return {"context_compressions": [model_to_dict(action) for action in actions]}
+
+
+@router.get("/{run_id}/context/summaries")
+def get_context_summaries(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    work_sessions = session.scalars(
+        select(WorkSession).where(WorkSession.run_id == run_id).order_by(WorkSession.created_at.asc())
+    ).all()
+    discussions = session.scalars(
+        select(Discussion).where(Discussion.run_id == run_id).order_by(Discussion.created_at.asc())
+    ).all()
+    artifacts = session.scalars(
+        select(Artifact).where(Artifact.run_id == run_id).options(selectinload(Artifact.versions)).order_by(Artifact.created_at.asc())
+    ).all()
+    return {
+        "work_session_summaries": [
+            {"work_session_id": work_session.id, "summary": work_session.summary, "domain": work_session.domain}
+            for work_session in work_sessions
+            if work_session.summary
+        ],
+        "discussion_summaries": [
+            {"discussion_id": discussion.id, "summary": discussion.summary, "status": discussion.status.value}
+            for discussion in discussions
+            if discussion.summary
+        ],
+        "artifact_summaries": [
+            {
+                "artifact_id": artifact.id,
+                "artifact_key": artifact.artifact_key,
+                "current_version_id": artifact.current_version_id,
+                "summary": artifact.current_version.summary if artifact.current_version else None,
+            }
+            for artifact in artifacts
+            if artifact.current_version is not None and artifact.current_version.summary
+        ],
     }

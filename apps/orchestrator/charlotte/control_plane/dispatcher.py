@@ -15,6 +15,7 @@ from charlotte.artifacts.revisions import ArtifactRevisionService
 from charlotte.artifacts.review import ArtifactReviewService
 from charlotte.config.settings import Settings, get_settings
 from charlotte.context.broker import ContextBroker
+from charlotte.context.compressor import ContextCompressor
 from charlotte.control_plane.actions import is_action_executable
 from charlotte.control_plane.decisions import build_decision_payload, decision_type_for_goal
 from charlotte.discussions.manager import DiscussionManager
@@ -49,6 +50,12 @@ from charlotte.persistence.repositories import (
 )
 from charlotte.review.supervisor import ReviewSupervisorService
 from charlotte.second_brain.store import SecondBrainStore
+from charlotte.second_brain.update_pipeline import SecondBrainUpdateService
+from charlotte.sandbox.capabilities import CapabilityPolicy
+from charlotte.sandbox.manager import SandboxManager
+from charlotte.tools.executor import ToolExecutor
+from charlotte.tools.registry import build_default_registry
+from charlotte.tools.tool_context import ToolContext
 from charlotte.work_sessions.domain_sessions import DomainSessionService
 
 
@@ -149,6 +156,21 @@ class ActionDispatcher:
             model_router=self.model_router,
             context_builder=self.context_broker.builder,
         )
+        self.context_compressor = ContextCompressor(
+            session=session,
+            event_store=event_store,
+            store=self.context_broker.second_brain,
+        )
+        self.second_brain_update_service = SecondBrainUpdateService(
+            session=session,
+            event_store=event_store,
+            store=self.context_broker.second_brain,
+        )
+        self.sandbox_manager = SandboxManager(self.settings)
+        self.tool_executor = ToolExecutor(
+            build_default_registry(),
+            policy=CapabilityPolicy(self.settings.capabilities_config),
+        )
 
     def dispatch_next(self, run_id: str) -> WorkflowAction | None:
         action = self.workflow_action_repository.first_pending(run_id)
@@ -211,6 +233,30 @@ class ActionDispatcher:
             elif action.action_type == WorkflowActionType.RUN_FINALIZATION:
                 output_payload = {"status": "completed", "reason": "all_required_goals_validated"}
                 self._skip_action(action, output_payload=output_payload)
+            elif action.action_type == WorkflowActionType.CONTEXT_COMPRESSION:
+                output_payload = self._execute_context_compression(action)
+                if output_payload.get("status") == "skipped":
+                    self._skip_action(action, output_payload=output_payload)
+                else:
+                    self._complete_action(action, output_payload=output_payload)
+            elif action.action_type == WorkflowActionType.SECOND_BRAIN_UPDATE:
+                output_payload = self._execute_second_brain_update(action)
+                if output_payload.get("status") == "skipped":
+                    self._skip_action(action, output_payload=output_payload)
+                else:
+                    self._complete_action(action, output_payload=output_payload)
+            elif action.action_type == WorkflowActionType.REPO_EXPLORATION:
+                output_payload = self._execute_repo_exploration(action, parent_tool_call_id=tool_call.id)
+                self._complete_action(action, output_payload=output_payload)
+            elif action.action_type == WorkflowActionType.PROTOTYPE_TASK:
+                output_payload = self._execute_prototype_task(action, parent_tool_call_id=tool_call.id)
+                self._complete_action(action, output_payload=output_payload)
+            elif action.action_type == WorkflowActionType.RESEARCH_TASK:
+                output_payload = self._execute_research_task(action, parent_tool_call_id=tool_call.id)
+                if output_payload.get("status") == "skipped":
+                    self._skip_action(action, output_payload=output_payload)
+                else:
+                    self._complete_action(action, output_payload=output_payload)
             else:
                 self._fail_action(action, reason="unsupported_action_type")
         except Exception as exc:
@@ -833,6 +879,108 @@ class ActionDispatcher:
     def _run_has_phase03_rollups(self, run_id: str) -> bool:
         work_sessions = self.work_session_repository.list_by_run(run_id)
         return any(work_session.domain in {"product", "cto"} for work_session in work_sessions)
+
+    def _execute_context_compression(self, action: WorkflowAction) -> dict[str, Any]:
+        return self.context_compressor.execute(action)
+
+    def _execute_second_brain_update(self, action: WorkflowAction) -> dict[str, Any]:
+        return self.second_brain_update_service.execute(action)
+
+    def _execute_repo_exploration(self, action: WorkflowAction, *, parent_tool_call_id: str | None) -> dict[str, Any]:
+        goal = self._goal_from_action(action, allow_missing=True)
+        payload = self._source_payload_from_action(action)
+        run = self.session.get(Run, action.run_id)
+        run_config = run.config if run is not None and isinstance(run.config, dict) else {}
+        return self.tool_executor.execute(
+            tool_name="repo.explore",
+            context=ToolContext(
+                session=self.session,
+                settings=self.settings,
+                event_store=self.event_store,
+                run_id=action.run_id,
+                workflow_action_id=action.id,
+                goal_id=goal.id if goal is not None else None,
+                parent_tool_call_id=parent_tool_call_id,
+                agent_role=action.assigned_to,
+                run_config=run_config,
+                sandbox_manager=self.sandbox_manager,
+                context_broker=self.context_broker,
+            ),
+            input_payload={
+                "target": payload.get("target") or ".",
+                "target_type": payload.get("target_type") or "local_repo",
+                "query": payload.get("query") or payload.get("reason") or "",
+                "include_diff": payload.get("include_diff", True),
+                "source_refs": payload.get("source_refs") or [],
+            },
+            reason=action.reason,
+        )
+
+    def _execute_prototype_task(self, action: WorkflowAction, *, parent_tool_call_id: str | None) -> dict[str, Any]:
+        goal = self._goal_from_action(action, allow_missing=True)
+        payload = self._source_payload_from_action(action)
+        run = self.session.get(Run, action.run_id)
+        run_config = run.config if run is not None and isinstance(run.config, dict) else {}
+        if "files" not in payload:
+            payload["files"] = [
+                {
+                    "path": "prototype_task.py",
+                    "content": (
+                        "from pathlib import Path\n"
+                        "Path('../artifacts/prototype-result.txt').write_text('charlotte prototype ok\\n', encoding='utf-8')\n"
+                        "print('charlotte prototype ok')\n"
+                    ),
+                }
+            ]
+        if "commands" not in payload:
+            payload["commands"] = [
+                {
+                    "command": ["python3", "prototype_task.py"],
+                    "cwd": ".",
+                    "timeout_ms": 30_000,
+                    "reason": "default observable prototype smoke",
+                }
+            ]
+        return self.tool_executor.execute(
+            tool_name="prototype.run",
+            context=ToolContext(
+                session=self.session,
+                settings=self.settings,
+                event_store=self.event_store,
+                run_id=action.run_id,
+                workflow_action_id=action.id,
+                goal_id=goal.id if goal is not None else None,
+                parent_tool_call_id=parent_tool_call_id,
+                agent_role=action.assigned_to,
+                run_config=run_config,
+                sandbox_manager=self.sandbox_manager,
+                context_broker=self.context_broker,
+            ),
+            input_payload=payload,
+            reason=action.reason,
+        )
+
+    def _execute_research_task(self, action: WorkflowAction, *, parent_tool_call_id: str | None) -> dict[str, Any]:
+        payload = self._source_payload_from_action(action)
+        run = self.session.get(Run, action.run_id)
+        run_config = run.config if run is not None and isinstance(run.config, dict) else {}
+        return self.tool_executor.execute(
+            tool_name="web.search",
+            context=ToolContext(
+                session=self.session,
+                settings=self.settings,
+                event_store=self.event_store,
+                run_id=action.run_id,
+                workflow_action_id=action.id,
+                parent_tool_call_id=parent_tool_call_id,
+                agent_role=action.assigned_to,
+                run_config=run_config,
+                sandbox_manager=self.sandbox_manager,
+                context_broker=self.context_broker,
+            ),
+            input_payload={"query": payload.get("query") or payload.get("reason") or ""},
+            reason=action.reason,
+        )
 
     def _complete_action(self, action: WorkflowAction, *, output_payload: dict[str, Any]) -> None:
         action.status = WorkflowActionStatus.COMPLETED

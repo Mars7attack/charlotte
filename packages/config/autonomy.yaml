@@ -5,12 +5,22 @@ dangerous_autonomy:
   allow_subagent_task: false
   allow_cross_team_discussion: false
   allow_research_task: false
-  allow_repo_exploration: false
-  allow_prototype_task: false
-  allow_context_compression: false
-  allow_second_brain_update: false
+  allow_repo_exploration: true
+  allow_prototype_task: true
+  allow_context_compression: true
+  allow_second_brain_update: true
+github_safety:
+  branch_prefix: charlotte/run-
+  protected_branches: [main, master]
+  allow_force_push: false
+  allow_merge: false
+  allow_branch_delete: false
+  dry_run_without_token: true
 goal_engine:
   enabled: true
 control_plane:
   enabled: true
   max_iterations: 16
+workers:
+  run_time_limit_ms: 3600000
+  work_session_time_limit_ms: 3600000

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/second-brain-link.schema.json",
+  "title": "SecondBrainLink",
+  "type": "object",
+  "required": ["source_note_key", "target_note_key", "link_type"],
+  "properties": {
+    "source_note_key": { "type": "string" },
+    "target_note_key": { "type": "string" },
+    "link_type": { "type": "string" },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

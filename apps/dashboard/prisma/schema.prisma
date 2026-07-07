@@ -70,8 +70,25 @@ enum EventType {
   CAPABILITY_GRANT_CREATED    @map("capability_grant_created")
   SANDBOX_COMMAND_EXECUTED    @map("sandbox_command_executed")
   KNOWLEDGE_ATOM_CREATED      @map("knowledge_atom_created")
+  KNOWLEDGE_ATOM_CANDIDATE_CREATED @map("knowledge_atom_candidate_created")
+  KNOWLEDGE_ATOM_ACCEPTED     @map("knowledge_atom_accepted")
+  KNOWLEDGE_ATOM_SKIPPED      @map("knowledge_atom_skipped")
+  SECOND_BRAIN_BOOT_CONTEXT_CREATED @map("second_brain_boot_context_created")
+  SECOND_BRAIN_SEARCH_EXECUTED @map("second_brain_search_executed")
+  SECOND_BRAIN_UPDATE_REQUESTED @map("second_brain_update_requested")
   SECOND_BRAIN_UPDATE_CREATED @map("second_brain_update_created")
   SECOND_BRAIN_UPDATE_SKIPPED @map("second_brain_update_skipped")
+  SECOND_BRAIN_UPDATE_STARTED @map("second_brain_update_started")
+  SECOND_BRAIN_UPDATE_COMPLETED @map("second_brain_update_completed")
+  SECOND_BRAIN_UPDATE_FAILED  @map("second_brain_update_failed")
+  SECOND_BRAIN_NOTE_WRITTEN   @map("second_brain_note_written")
+  SECOND_BRAIN_NOTE_UPDATED   @map("second_brain_note_updated")
+  SECOND_BRAIN_LINK_CREATED   @map("second_brain_link_created")
+  SECOND_BRAIN_MOC_UPDATED    @map("second_brain_moc_updated")
+  SECOND_BRAIN_REFLECT_STARTED @map("second_brain_reflect_started")
+  SECOND_BRAIN_REFLECT_COMPLETED @map("second_brain_reflect_completed")
+  SECOND_BRAIN_REFLECT_SKIPPED @map("second_brain_reflect_skipped")
+  SECOND_BRAIN_REFLECT_FAILED @map("second_brain_reflect_failed")
   TRIGGER_CREATED             @map("trigger_created")
   TRIGGER_RESOLVED            @map("trigger_resolved")
   WORKFLOW_ACTION_CREATED     @map("workflow_action_created")
@@ -108,6 +125,17 @@ enum EventType {
   DISCUSSION_ROUND_STARTED    @map("discussion_round_started")
   DISCUSSION_ROUND_COMPLETED  @map("discussion_round_completed")
   DISCUSSION_COMPLETED        @map("discussion_completed")
+  CONTEXT_COMPRESSION_REQUESTED @map("context_compression_requested")
+  CONTEXT_COMPRESSION_STARTED @map("context_compression_started")
+  CONTEXT_COMPRESSION_COMPLETED @map("context_compression_completed")
+  CONTEXT_COMPRESSION_SKIPPED @map("context_compression_skipped")
+  CONTEXT_COMPRESSION_FAILED  @map("context_compression_failed")
+  STATE_DIGEST_CREATED        @map("state_digest_created")
+  STATE_DIGEST_SUPERSEDED     @map("state_digest_superseded")
+  ROLE_SNAPSHOT_SUPERSEDED    @map("role_snapshot_superseded")
+  WORK_SESSION_SUMMARY_CREATED @map("work_session_summary_created")
+  DISCUSSION_SUMMARY_CREATED  @map("discussion_summary_created")
+  ARTIFACT_SUMMARY_CREATED    @map("artifact_summary_created")
   DECISION_ARBITRATION_REQUESTED @map("decision_arbitration_requested")
   DECISION_ARBITRATION_STARTED   @map("decision_arbitration_started")
   DECISION_ARBITRATION_COMPLETED @map("decision_arbitration_completed")
@@ -119,6 +147,14 @@ enum EventType {
   ARTIFACT_REVISION_COMPLETED @map("artifact_revision_completed")
   ARTIFACT_REVISION_SKIPPED   @map("artifact_revision_skipped")
   TOOL_CALLED                 @map("tool_called")
+  SANDBOX_SESSION_CREATED     @map("sandbox_session_created")
+  SANDBOX_SNAPSHOT_CREATED    @map("sandbox_snapshot_created")
+  SANDBOX_ARTIFACT_CREATED    @map("sandbox_artifact_created")
+  REPO_EXPLORATION_STARTED    @map("repo_exploration_started")
+  REPO_EXPLORATION_COMPLETED  @map("repo_exploration_completed")
+  PROTOTYPE_TASK_STARTED      @map("prototype_task_started")
+  PROTOTYPE_TASK_COMPLETED    @map("prototype_task_completed")
+  GITHUB_OPERATION_COMPLETED  @map("github_operation_completed")
   CONTROL_LOOP_COMPLETED      @map("control_loop_completed")
   CONTROL_LOOP_PAUSED         @map("control_loop_paused")
   METRICS_SNAPSHOT_CREATED    @map("metrics_snapshot_created")
@@ -154,6 +190,8 @@ enum SandboxSessionStatus {
 enum SandboxCommandStatus {
   COMPLETED @map("completed")
   FAILED    @map("failed")
+  TIMED_OUT @map("timed_out")
+  DENIED    @map("denied")
 }
 
 enum CapabilityGrantStatus {
@@ -174,7 +212,13 @@ enum KnowledgeAtomType {
 enum KnowledgeAtomStatus {
   CANDIDATE @map("candidate")
   CURATED   @map("curated")
+  ACCEPTED  @map("accepted")
+  WRITTEN   @map("written")
+  DUPLICATE @map("duplicate")
+  SKIPPED   @map("skipped")
+  SUPERSEDED @map("superseded")
   REJECTED  @map("rejected")
+  FAILED    @map("failed")
 }
 
 enum SecondBrainUpdateStatus {
@@ -188,6 +232,23 @@ enum TriggerType {
   GOAL_READY_FOR_REVIEW        @map("goal_ready_for_review")
   GOAL_NEEDS_ARBITRATION       @map("goal_needs_arbitration")
   DECISION_PROPOSED            @map("decision_proposed")
+  WORK_SESSION_COMPLETED       @map("work_session_completed")
+  DECISION_VALIDATED           @map("decision_validated")
+  DECISION_SUPERSEDED          @map("decision_superseded")
+  ARTIFACT_VERSION_CREATED     @map("artifact_version_created")
+  REVIEW_REPORT_CREATED        @map("review_report_created")
+  DISCUSSION_COMPLETED         @map("discussion_completed")
+  ARBITRATION_COMPLETED        @map("arbitration_completed")
+  FINAL_REPORT_READINESS_CREATED @map("final_report_readiness_created")
+  SECOND_BRAIN_UPDATE_REQUESTED @map("second_brain_update_requested")
+  CONTEXT_COMPRESSION_REQUESTED @map("context_compression_requested")
+  CONTEXT_BUDGET_PRESSURE      @map("context_budget_pressure")
+  GOAL_NEEDS_REPO_CONTEXT      @map("goal_needs_repo_context")
+  GOAL_NEEDS_PR_CONTEXT        @map("goal_needs_pr_context")
+  TECHNICAL_UNKNOWN_REQUIRES_PROTOTYPE @map("technical_unknown_requires_prototype")
+  PROTOTYPE_COMPLETED          @map("prototype_completed")
+  PROTOTYPE_FAILED             @map("prototype_failed")
+  REPO_EXPLORATION_COMPLETED   @map("repo_exploration_completed")
   CONTRADICTION_DETECTED       @map("contradiction_detected")
   QUALITY_SCORE_BELOW_THRESHOLD @map("quality_score_below_threshold")
   DECISION_NEEDS_ARBITRATION   @map("decision_needs_arbitration")
@@ -297,6 +358,8 @@ enum ToolCallStatus {
   RUNNING   @map("running")
   COMPLETED @map("completed")
   FAILED    @map("failed")
+  SKIPPED   @map("skipped")
+  DENIED    @map("denied")
 }
 
 enum GraphCheckpointStatus {
@@ -328,9 +391,14 @@ model Run {
   modelCalls         ModelCall[]
   metricsSnapshots   MetricsSnapshot[]
   sandboxSessions    SandboxSession[]
+  sandboxArtifacts   SandboxArtifact[]
   capabilityGrants   CapabilityGrant[]
+  repoTasks          RepoTask[]
   knowledgeAtoms     KnowledgeAtom[]
   secondBrainUpdates SecondBrainUpdate[]
+  secondBrainNotes   SecondBrainNote[]
+  secondBrainLinks   SecondBrainLink[]
+  stateDigests       StateDigest[]
   agentSessions      AgentSession[]
   triggers           Trigger[]
   workflowActions    WorkflowAction[]
@@ -399,6 +467,7 @@ model AgentSession {
   contextPack      ContextPack?       @relation(fields: [contextPackId], references: [id], onDelete: SetNull)
   modelCalls       ModelCall[]
   sandboxes        SandboxSession[]
+  repoTasks        RepoTask[]
   grants           CapabilityGrant[]
   toolCalls        ToolCall[]
   proposedDecisions Decision[]        @relation("DecisionSourceAgentSession")
@@ -444,6 +513,7 @@ model Goal {
   decisions          Decision[]
   artifacts          Artifact[]
   discussions        Discussion[]
+  sandboxSessions    SandboxSession[]
 
   @@index([runId, status, createdAt])
   @@index([parentGoalId])
@@ -542,24 +612,41 @@ model MetricsSnapshot {
 model SandboxSession {
   id             String               @id @default(uuid()) @db.Uuid
   runId          String               @map("run_id") @db.Uuid
+  workflowActionId String?            @map("workflow_action_id") @db.Uuid
+  goalId         String?              @map("goal_id") @db.Uuid
   agentSessionId String?              @map("agent_session_id") @db.Uuid
   provider       String
   status         SandboxSessionStatus
   capabilities   Json
+  workspacePath  String?              @map("workspace_path")
+  artifactsPath  String?              @map("artifacts_path")
+  snapshotPath   String?              @map("snapshot_path")
+  statusReason   String?              @map("status_reason")
   config         Json
   startedAt      DateTime?            @map("started_at")
   endedAt        DateTime?            @map("ended_at")
   run            Run                  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowAction WorkflowAction?      @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  goal           Goal?                @relation(fields: [goalId], references: [id], onDelete: SetNull)
   agentSession   AgentSession?        @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
   commands       SandboxCommand[]
+  artifacts      SandboxArtifact[]
+  toolCalls      ToolCall[]
 
+  @@index([runId, status, startedAt])
+  @@index([workflowActionId])
+  @@index([goalId])
   @@map("sandbox_sessions")
 }
 
 model SandboxCommand {
   id               String               @id @default(uuid()) @db.Uuid
   sandboxSessionId String               @map("sandbox_session_id") @db.Uuid
+  toolCallId       String?              @map("tool_call_id") @db.Uuid
   command          String
+  cwd              String?
+  timeoutMs        Int?                 @map("timeout_ms")
+  envSummary       Json?                @map("env_summary")
   status           SandboxCommandStatus
   exitCode         Int?                 @map("exit_code")
   stdoutPreview    String?              @map("stdout_preview")
@@ -567,9 +654,15 @@ model SandboxCommand {
   filesChanged     Json                 @map("files_changed")
   artifactsCreated Json                 @map("artifacts_created")
   durationMs       Int?                 @map("duration_ms")
+  startedAt        DateTime?            @map("started_at")
+  endedAt          DateTime?            @map("ended_at")
   createdAt        DateTime             @default(now()) @map("created_at")
   sandboxSession   SandboxSession       @relation(fields: [sandboxSessionId], references: [id], onDelete: Cascade)
+  toolCall         ToolCall?            @relation(fields: [toolCallId], references: [id], onDelete: SetNull)
+  artifacts        SandboxArtifact[]
 
+  @@index([sandboxSessionId, createdAt])
+  @@index([toolCallId])
   @@map("sandbox_commands")
 }
 
@@ -581,13 +674,64 @@ model CapabilityGrant {
   requestedCapabilities Json                  @map("requested_capabilities")
   grantedCapabilities   Json                  @map("granted_capabilities")
   deniedCapabilities    Json                  @map("denied_capabilities")
+  preset                String?
+  policyVersion         String?               @map("policy_version")
+  expiresAt             DateTime?             @map("expires_at")
   reason                String
   status                CapabilityGrantStatus
   createdAt             DateTime              @default(now()) @map("created_at")
   run                   Run                   @relation(fields: [runId], references: [id], onDelete: Cascade)
   agentSession          AgentSession?         @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+  toolCalls             ToolCall[]
 
+  @@index([runId, status, createdAt])
+  @@index([workflowActionId])
   @@map("capability_grants")
+}
+
+model RepoTask {
+  id               String    @id @default(uuid()) @db.Uuid
+  runId            String    @map("run_id") @db.Uuid
+  workflowActionId String?   @map("workflow_action_id") @db.Uuid
+  agentSessionId   String?   @map("agent_session_id") @db.Uuid
+  targetType       String    @map("target_type")
+  targetRef        String    @map("target_ref")
+  status           String
+  inputPayload     Json      @map("input_payload")
+  reportPayload    Json?     @map("report_payload")
+  filesInspected   Json      @map("files_inspected")
+  diffSummary      Json?     @map("diff_summary")
+  githubPrUrl      String?   @map("github_pr_url")
+  startedAt        DateTime? @map("started_at")
+  endedAt          DateTime? @map("ended_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  run              Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workflowAction   WorkflowAction? @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
+  agentSession     AgentSession? @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+
+  @@index([runId, status, createdAt])
+  @@index([workflowActionId])
+  @@map("repo_tasks")
+}
+
+model SandboxArtifact {
+  id               String    @id @default(uuid()) @db.Uuid
+  runId            String    @map("run_id") @db.Uuid
+  sandboxSessionId String    @map("sandbox_session_id") @db.Uuid
+  sandboxCommandId String?   @map("sandbox_command_id") @db.Uuid
+  artifactType     String    @map("artifact_type")
+  relativePath     String    @map("relative_path")
+  sizeBytes        Int       @map("size_bytes")
+  contentHash      String    @map("content_hash")
+  summary          String
+  createdAt        DateTime  @default(now()) @map("created_at")
+  run              Run       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  sandboxSession   SandboxSession @relation(fields: [sandboxSessionId], references: [id], onDelete: Cascade)
+  sandboxCommand   SandboxCommand? @relation(fields: [sandboxCommandId], references: [id], onDelete: SetNull)
+
+  @@index([runId, createdAt])
+  @@index([sandboxSessionId])
+  @@map("sandbox_artifacts")
 }
 
 model KnowledgeAtom {
@@ -595,33 +739,137 @@ model KnowledgeAtom {
   runId            String              @map("run_id") @db.Uuid
   sourceType       String              @map("source_type")
   sourceId         String              @map("source_id")
+  atomKey          String?             @map("atom_key")
   atomType         KnowledgeAtomType   @map("atom_type")
   title            String
   summary          String
   status           KnowledgeAtomStatus
   tags             Json
   payload          Json
+  dedupeKey        String?             @map("dedupe_key")
+  sourceHash       String?             @map("source_hash")
+  noteId           String?             @map("note_id") @db.Uuid
+  confidence       Decimal?            @db.Decimal(4, 3)
+  linkedGoals      Json?               @map("linked_goals")
+  linkedArtifacts  Json?               @map("linked_artifacts")
+  linkedDecisions  Json?               @map("linked_decisions")
+  sourceRefs       Json?               @map("source_refs")
+  contractVersion  String              @default("phase07.v1") @map("contract_version")
   createdByAgentId String?             @map("created_by_agent_id") @db.Uuid
   createdAt        DateTime            @default(now()) @map("created_at")
   run              Run                 @relation(fields: [runId], references: [id], onDelete: Cascade)
   createdByAgent   Agent?              @relation("KnowledgeAtomAuthor", fields: [createdByAgentId], references: [id])
 
+  @@index([runId, atomType, status, createdAt])
+  @@index([runId, dedupeKey])
+  @@index([sourceHash])
   @@map("knowledge_atoms")
 }
 
 model SecondBrainUpdate {
   id                String                  @id @default(uuid()) @db.Uuid
   runId             String                  @map("run_id") @db.Uuid
+  workflowActionId  String?                 @map("workflow_action_id") @db.Uuid
+  triggerId         String?                 @map("trigger_id") @db.Uuid
+  contextPackId     String?                 @map("context_pack_id") @db.Uuid
   status            SecondBrainUpdateStatus
+  updateKind        String                  @default("update") @map("update_kind")
+  dedupeKey         String?                 @map("dedupe_key")
+  sourceHash        String?                 @map("source_hash")
   inputAtoms        Json                    @map("input_atoms")
+  rasResult         Json?                   @map("ras_result")
+  dedupeReport      Json?                   @map("dedupe_report")
+  writeReport       Json?                   @map("write_report")
   createdNotes      Json                    @map("created_notes")
   updatedNotes      Json                    @map("updated_notes")
+  createdLinks      Json                    @default("[]") @map("created_links")
+  updatedMocs       Json                    @default("[]") @map("updated_mocs")
   skippedDuplicates Json                    @map("skipped_duplicates")
   warnings          Json
+  startedAt         DateTime?               @map("started_at")
+  endedAt           DateTime?               @map("ended_at")
   createdAt         DateTime                @default(now()) @map("created_at")
   run               Run                     @relation(fields: [runId], references: [id], onDelete: Cascade)
 
+  @@unique([runId, updateKind, dedupeKey])
+  @@index([workflowActionId])
+  @@index([triggerId])
+  @@index([contextPackId])
+  @@index([runId, status, createdAt])
   @@map("second_brain_updates")
+}
+
+model SecondBrainNote {
+  id              String   @id @default(uuid()) @db.Uuid
+  runId           String   @map("run_id") @db.Uuid
+  noteKey         String   @map("note_key")
+  noteType        String   @map("note_type")
+  status          String
+  writeStatus     String   @default("indexed") @map("write_status")
+  title           String
+  filePath        String   @map("file_path")
+  frontmatter     Json
+  contentMarkdown String   @map("content_markdown")
+  summary         String
+  tags            Json
+  sourceAtomIds   Json     @map("source_atom_ids")
+  sourceRefs      Json     @map("source_refs")
+  linkedMocKeys   Json     @map("linked_moc_keys")
+  contentHash     String   @map("content_hash")
+  lastIndexedAt   DateTime? @map("last_indexed_at")
+  lastVerifiedAt  DateTime? @map("last_verified_at")
+  recoveryError   String?  @map("recovery_error")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  run             Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  outgoingLinks   SecondBrainLink[] @relation("SecondBrainSourceLinks")
+  incomingLinks   SecondBrainLink[] @relation("SecondBrainTargetLinks")
+
+  @@unique([noteKey])
+  @@index([runId, noteType, status, createdAt])
+  @@index([contentHash])
+  @@map("second_brain_notes")
+}
+
+model SecondBrainLink {
+  id            String           @id @default(uuid()) @db.Uuid
+  runId         String           @map("run_id") @db.Uuid
+  sourceNoteId  String           @map("source_note_id") @db.Uuid
+  targetNoteId  String?          @map("target_note_id") @db.Uuid
+  targetNoteKey String           @map("target_note_key")
+  linkType      String           @map("link_type")
+  sourceRefs    Json             @map("source_refs")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  run           Run              @relation(fields: [runId], references: [id], onDelete: Cascade)
+  sourceNote    SecondBrainNote  @relation("SecondBrainSourceLinks", fields: [sourceNoteId], references: [id], onDelete: Cascade)
+  targetNote    SecondBrainNote? @relation("SecondBrainTargetLinks", fields: [targetNoteId], references: [id], onDelete: SetNull)
+
+  @@unique([sourceNoteId, targetNoteKey, linkType])
+  @@index([runId, linkType, createdAt])
+  @@map("second_brain_links")
+}
+
+model StateDigest {
+  id                 String   @id @default(uuid()) @db.Uuid
+  runId              String   @map("run_id") @db.Uuid
+  workflowActionId   String?  @map("workflow_action_id") @db.Uuid
+  triggerId          String?  @map("trigger_id") @db.Uuid
+  goalId             String?  @map("goal_id") @db.Uuid
+  digestType         String   @default("run_state") @map("digest_type")
+  summary            String
+  content            Json
+  sourceRefs         Json     @map("source_refs")
+  sourceHash         String   @map("source_hash")
+  contractVersion    String   @default("phase07.v1") @map("contract_version")
+  isCurrent          Boolean  @default(true) @map("is_current")
+  supersedesDigestId String?  @map("supersedes_digest_id") @db.Uuid
+  supersededAt       DateTime? @map("superseded_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  run                Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, digestType, createdAt])
+  @@index([runId, isCurrent, createdAt])
+  @@map("state_digests")
 }
 
 model Trigger {
@@ -668,6 +916,8 @@ model WorkflowAction {
   artifacts    Artifact[]
   workSessions WorkSession[]
   decisions    Decision[]
+  sandboxSessions SandboxSession[]
+  repoTasks    RepoTask[]
   toolCalls    ToolCall[]
   sourceArtifactVersions ArtifactVersion[] @relation("ArtifactVersionSourceWorkflowAction")
   discussions  Discussion[]
@@ -758,9 +1008,14 @@ model RoleSnapshot {
   runId               String           @map("run_id") @db.Uuid
   role                RoleSnapshotRole
   content             Json
+  sourceRefs          Json             @default("[]") @map("source_refs")
+  sourceHash          String?          @map("source_hash")
+  contractVersion     String           @default("phase07.v1") @map("contract_version")
+  isCurrent           Boolean          @default(true) @map("is_current")
   tokenEstimate       Int              @map("token_estimate")
   createdAt           DateTime         @default(now()) @map("created_at")
   supersedesSnapshotId String?         @map("supersedes_snapshot_id") @db.Uuid
+  supersededAt        DateTime?        @map("superseded_at")
   run                 Run              @relation(fields: [runId], references: [id], onDelete: Cascade)
   supersedesSnapshot  RoleSnapshot?    @relation("RoleSnapshotSupersession", fields: [supersedesSnapshotId], references: [id], onDelete: SetNull)
   supersededBy        RoleSnapshot[]   @relation("RoleSnapshotSupersession")
@@ -913,9 +1168,14 @@ model ToolCall {
   runId            String         @map("run_id") @db.Uuid
   workflowActionId String?        @map("workflow_action_id") @db.Uuid
   agentSessionId   String?        @map("agent_session_id") @db.Uuid
+  capabilityGrantId String?       @map("capability_grant_id") @db.Uuid
+  sandboxSessionId String?        @map("sandbox_session_id") @db.Uuid
+  parentToolCallId String?        @map("parent_tool_call_id") @db.Uuid
   toolName         String         @map("tool_name")
+  inputSummary     String?        @map("input_summary")
   inputPayload     Json           @map("input_payload")
   outputSummary    String         @map("output_summary")
+  errorSummary     String?        @map("error_summary")
   outputPayload    Json?          @map("output_payload")
   status           ToolCallStatus
   startedAt        DateTime?      @map("started_at")
@@ -925,8 +1185,16 @@ model ToolCall {
   run              Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
   workflowAction   WorkflowAction? @relation(fields: [workflowActionId], references: [id], onDelete: SetNull)
   agentSession     AgentSession?  @relation(fields: [agentSessionId], references: [id], onDelete: SetNull)
+  capabilityGrant  CapabilityGrant? @relation(fields: [capabilityGrantId], references: [id], onDelete: SetNull)
+  sandboxSession   SandboxSession? @relation(fields: [sandboxSessionId], references: [id], onDelete: SetNull)
+  parentToolCall   ToolCall?      @relation("ToolCallParent", fields: [parentToolCallId], references: [id], onDelete: SetNull)
+  childToolCalls   ToolCall[]     @relation("ToolCallParent")
+  sandboxCommands  SandboxCommand[]
 
   @@index([runId, status, createdAt])
+  @@index([workflowActionId])
+  @@index([capabilityGrantId])
+  @@index([sandboxSessionId])
   @@map("tool_calls")
 }
 

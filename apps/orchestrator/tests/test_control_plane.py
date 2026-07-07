@@ -6,17 +6,23 @@ from charlotte.control_plane import ActionDispatcher, RunCoordinator
 from charlotte.goals import GoalEngine, TriggerEngine
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
+    Decision,
     DecisionStatus,
+    DecisionType,
     GoalPriority,
     GoalStatus,
     Run,
     RunStatus,
+    SecondBrainNote,
+    StateDigest,
     Trigger,
     TriggerStatus,
     TriggerType,
     WorkflowAction,
     WorkflowActionStatus,
     WorkflowActionType,
+    WorkSession,
+    WorkSessionStatus,
 )
 from charlotte.review.revision_planner import RevisionPlanner
 
@@ -418,3 +424,194 @@ def test_revision_planner_still_infers_single_artifact_revision_for_artifact_rev
     assert len(requests) == 1
     assert requests[0]["target_artifact_key"] == "02_prd"
     assert requests[0]["source_artifact_version_id"] == "version-2"
+
+
+def test_phase07_control_plane_derives_and_executes_context_compression_and_second_brain_update(db_session) -> None:
+    settings = get_settings()
+    event_store = EventStore(db_session)
+    project_director = ensure_project_director_agent(db_session, settings)
+    run = Run(
+        title="Phase 07 Control Plane",
+        initial_prompt="Creer un mini-SaaS pour transformer des cours.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Phase 07 control plane goal",
+        config={"graph_mode": "goal_control_plane", "phase": "07"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal_engine = GoalEngine(session=db_session, settings=settings, event_store=event_store)
+    goal = goal_engine.create_goal(
+        run_id=run.id,
+        title="Phase 07 goal",
+        description="Create persistent memory and compressed context.",
+        created_by="test",
+        priority=GoalPriority.REQUIRED,
+        owner_agent_id=project_director.id,
+        initial_status=GoalStatus.VALIDATED,
+    )
+    work_session = WorkSession(
+        run_id=run.id,
+        workflow_action_id=None,
+        owner_agent_id=project_director.id,
+        goal_id=goal.id,
+        title="Product handoff",
+        status=WorkSessionStatus.COMPLETED,
+        session_type="product_discovery_scope",
+        domain="product",
+        input_context_pack_id=None,
+        summary="Reusable product scope summary with clear assumptions and open questions.",
+        started_at=None,
+        ended_at=None,
+        rollup_report={"summary": "Reusable product scope summary with clear assumptions and open questions.", "blockers": []},
+        source_refs=[],
+        dedupe_key="phase07-work-session",
+    )
+    db_session.add(work_session)
+    db_session.flush()
+    decision = Decision(
+        run_id=run.id,
+        workflow_action_id=None,
+        goal_id=goal.id,
+        source_agent_session_id=None,
+        source_work_session_id=work_session.id,
+        source_arbitration_agent_session_id=None,
+        source_discussion_id=None,
+        title="Prisma remains canonical",
+        description="Use Prisma as the canonical schema source.",
+        status=DecisionStatus.VALIDATED,
+        decision_type=DecisionType.ARCHITECTURE,
+        owner_agent_id=project_director.id,
+        rationale="Phase 07 must preserve the Phase 06 persistence contract.",
+        alternatives_considered=[],
+        payload={"decision": "prisma_canonical"},
+        arbitration_payload=None,
+        impacted_artifacts=[],
+        impacted_goals=[],
+        supersedes_decision_id=None,
+        validated_at=None,
+    )
+    db_session.add(decision)
+    db_session.commit()
+
+    trigger_engine = TriggerEngine(session=db_session, settings=settings, event_store=event_store)
+    result = trigger_engine.derive_for_run(run.id)
+    trigger_types = {trigger.trigger_type for trigger in result.created}
+    assert TriggerType.WORK_SESSION_COMPLETED in trigger_types
+    assert TriggerType.DECISION_VALIDATED in trigger_types
+
+    coordinator = RunCoordinator(
+        session=db_session,
+        settings=settings,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=db_session, settings=settings, event_store=event_store),
+    )
+    coordination = coordinator.coordinate_run(run.id)
+    action_types = {action.action_type for action in coordination.created_actions}
+    assert WorkflowActionType.CONTEXT_COMPRESSION in action_types
+    assert WorkflowActionType.SECOND_BRAIN_UPDATE in action_types
+
+    dispatcher = ActionDispatcher(
+        session=db_session,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=db_session, settings=settings, event_store=event_store),
+    )
+    for action in run.workflow_actions:
+        dispatcher.dispatch_action(action.id)
+    db_session.commit()
+
+    assert db_session.query(SecondBrainNote).filter(SecondBrainNote.run_id == run.id).count() >= 1
+    assert any(
+        action.action_type == WorkflowActionType.CONTEXT_COMPRESSION and action.output_payload
+        for action in run.workflow_actions
+    )
+    assert any(action.status in {WorkflowActionStatus.COMPLETED, WorkflowActionStatus.SKIPPED} for action in run.workflow_actions)
+
+
+def test_phase07_second_brain_update_skips_semantic_duplicate_actions(db_session) -> None:
+    settings = get_settings()
+    event_store = EventStore(db_session)
+    project_director = ensure_project_director_agent(db_session, settings)
+    run = Run(
+        title="Phase 07 Second Brain Semantic Dedupe",
+        initial_prompt="Valider le skip semantique du Second Brain.",
+        mode="goal_control_plane",
+        status=RunStatus.RUNNING,
+        global_goal="Semantic dedupe validation",
+        config={"graph_mode": "goal_control_plane", "phase": "07"},
+    )
+    db_session.add(run)
+    db_session.flush()
+    goal_engine = GoalEngine(session=db_session, settings=settings, event_store=event_store)
+    goal = goal_engine.create_goal(
+        run_id=run.id,
+        title="Semantic dedupe goal",
+        description="Skip equivalent second brain updates.",
+        created_by="test",
+        priority=GoalPriority.REQUIRED,
+        owner_agent_id=project_director.id,
+        initial_status=GoalStatus.VALIDATED,
+    )
+    decision = Decision(
+        run_id=run.id,
+        workflow_action_id=None,
+        goal_id=goal.id,
+        source_agent_session_id=None,
+        source_work_session_id=None,
+        source_arbitration_agent_session_id=None,
+        source_discussion_id=None,
+        title="Prisma canonical semantic dedupe",
+        description="Use Prisma as the canonical schema source.",
+        status=DecisionStatus.VALIDATED,
+        decision_type=DecisionType.ARCHITECTURE,
+        owner_agent_id=project_director.id,
+        rationale="Equivalent second brain updates should skip cleanly.",
+        alternatives_considered=[],
+        payload={"decision": "prisma_canonical_semantic_dedupe"},
+        arbitration_payload=None,
+        impacted_artifacts=[],
+        impacted_goals=[{"goal_id": goal.id}],
+        supersedes_decision_id=None,
+        validated_at=None,
+    )
+    db_session.add(decision)
+    db_session.flush()
+    first = WorkflowAction(
+        run_id=run.id,
+        trigger_id=None,
+        dedupe_key="semantic-dedupe-first",
+        action_type=WorkflowActionType.SECOND_BRAIN_UPDATE,
+        requested_by="test",
+        assigned_to="project_director",
+        status=WorkflowActionStatus.PENDING,
+        reason="First second brain update action.",
+        input_payload={"update_kind": "update", "source_type": "decision", "source_id": decision.id},
+    )
+    second = WorkflowAction(
+        run_id=run.id,
+        trigger_id=None,
+        dedupe_key="semantic-dedupe-second",
+        action_type=WorkflowActionType.SECOND_BRAIN_UPDATE,
+        requested_by="test",
+        assigned_to="project_director",
+        status=WorkflowActionStatus.PENDING,
+        reason="Second equivalent second brain update action.",
+        input_payload={"update_kind": "update", "source_type": "decision", "source_id": decision.id},
+    )
+    db_session.add_all([first, second])
+    db_session.commit()
+
+    dispatcher = ActionDispatcher(
+        session=db_session,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=db_session, settings=settings, event_store=event_store),
+    )
+    first_result = dispatcher.dispatch_action(first.id)
+    db_session.commit()
+    second_result = dispatcher.dispatch_action(second.id)
+    db_session.commit()
+
+    assert first_result.status == WorkflowActionStatus.COMPLETED
+    assert second_result.status == WorkflowActionStatus.SKIPPED
+    assert second_result.output_payload["status"] == "skipped"
+    assert "reused_update_id" in second_result.output_payload

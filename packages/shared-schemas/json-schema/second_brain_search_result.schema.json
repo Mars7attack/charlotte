@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charlotte.local/second-brain-search-result.schema.json",
+  "title": "SecondBrainSearchResult",
+  "type": "object",
+  "required": ["note_key", "note_type", "title", "summary", "status", "file_path", "score", "content_hash"],
+  "properties": {
+    "note_key": { "type": "string" },
+    "note_type": { "type": "string" },
+    "title": { "type": "string" },
+    "summary": { "type": "string" },
+    "status": { "type": "string" },
+    "file_path": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "score": { "type": "number" },
+    "content_hash": { "type": "string" },
+    "source_refs": { "type": "array", "items": { "type": "object" } },
+    "linked_note_keys": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

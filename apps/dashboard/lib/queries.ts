@@ -348,9 +348,29 @@ export async function getRunDetail(runId: string) {
               createdAt: "asc",
             },
           },
+          artifacts: {
+            orderBy: {
+              createdAt: "asc",
+            },
+          },
+          toolCalls: {
+            orderBy: {
+              createdAt: "asc",
+            },
+          },
+        },
+      },
+      sandboxArtifacts: {
+        orderBy: {
+          createdAt: "asc",
         },
       },
       capabilityGrants: {
+        orderBy: {
+          createdAt: "asc",
+        },
+      },
+      repoTasks: {
         orderBy: {
           createdAt: "asc",
         },
@@ -442,4 +462,71 @@ export async function getRunDetail(runId: string) {
       },
     },
   });
+}
+
+export async function getRunSandboxes(runId: string) {
+  const [run, sandboxes, toolCalls, grants, repoTasks] = await Promise.all([
+    prisma.run.findUnique({
+      where: {
+        id: runId,
+      },
+    }),
+    prisma.sandboxSession.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        startedAt: "asc",
+      },
+      include: {
+        commands: {
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
+        artifacts: {
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
+        toolCalls: {
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
+      },
+    }),
+    prisma.toolCall.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+    }),
+    prisma.capabilityGrant.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+    }),
+    prisma.repoTask.findMany({
+      where: {
+        runId,
+      },
+      orderBy: {
+        createdAt: "asc",
+      },
+    }),
+  ]);
+
+  return {
+    run,
+    sandboxes,
+    toolCalls,
+    grants,
+    repoTasks,
+  };
 }

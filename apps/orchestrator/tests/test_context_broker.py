@@ -41,4 +41,6 @@ def test_context_broker_builds_task_pack(db_session) -> None:
 
     assert pack.context_type.value == "task"
     assert '"initial_prompt"' in pack.content
-    assert run.events[-1].event_type.value == "context_pack_created"
+    assert '"second_brain_refs"' in pack.content
+    assert '"compression_refs"' in pack.content
+    assert any(event.event_type.value == "context_pack_created" for event in run.events)

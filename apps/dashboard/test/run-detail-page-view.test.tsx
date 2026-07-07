@@ -122,10 +122,16 @@ describe("RunDetailPageView", () => {
               {
                 id: "ss-1",
                 runId: "run-1",
+                workflowActionId: "action-1",
+                goalId: "goal-1",
                 agentSessionId: "as-1",
                 provider: "local",
                 status: "COMPLETED",
                 capabilities: ["run_shell"],
+                workspacePath: ".charlotte/sandboxes/ss-1/workspace",
+                artifactsPath: ".charlotte/sandboxes/ss-1/artifacts",
+                snapshotPath: ".charlotte/sandboxes/ss-1/snapshots/workspace.tar.gz",
+                statusReason: null,
                 config: {},
                 startedAt: new Date(),
                 endedAt: new Date(),
@@ -133,7 +139,11 @@ describe("RunDetailPageView", () => {
                   {
                     id: "cmd-1",
                     sandboxSessionId: "ss-1",
+                    toolCallId: "tool-1",
                     command: "python3 -c print('charlotte-sandbox-smoke')",
+                    cwd: ".",
+                    timeoutMs: 30000,
+                    envSummary: { keys: ["HOME", "PATH"] },
                     status: "COMPLETED",
                     exitCode: 0,
                     stdoutPreview: "charlotte-sandbox-smoke",
@@ -141,9 +151,40 @@ describe("RunDetailPageView", () => {
                     filesChanged: [],
                     artifactsCreated: [],
                     durationMs: 10,
+                    startedAt: new Date(),
+                    endedAt: new Date(),
                     createdAt: new Date(),
                   },
                 ],
+                artifacts: [
+                  {
+                    id: "sandbox-artifact-1",
+                    runId: "run-1",
+                    sandboxSessionId: "ss-1",
+                    sandboxCommandId: "cmd-1",
+                    artifactType: "prototype",
+                    relativePath: "prototype-result.txt",
+                    sizeBytes: 24,
+                    contentHash: "hash",
+                    summary: "prototype result",
+                    createdAt: new Date(),
+                  },
+                ],
+                toolCalls: [],
+              },
+            ],
+            sandboxArtifacts: [
+              {
+                id: "sandbox-artifact-1",
+                runId: "run-1",
+                sandboxSessionId: "ss-1",
+                sandboxCommandId: "cmd-1",
+                artifactType: "prototype",
+                relativePath: "prototype-result.txt",
+                sizeBytes: 24,
+                contentHash: "hash",
+                summary: "prototype result",
+                createdAt: new Date(),
               },
             ],
             capabilityGrants: [
@@ -155,8 +196,30 @@ describe("RunDetailPageView", () => {
                 requestedCapabilities: ["run_shell"],
                 grantedCapabilities: ["run_shell"],
                 deniedCapabilities: [],
+                preset: "dev_exec",
+                policyVersion: "phase08.v1",
+                expiresAt: null,
                 reason: "allowlist",
                 status: "GRANTED",
+                createdAt: new Date(),
+              },
+            ],
+            repoTasks: [
+              {
+                id: "repo-task-1",
+                runId: "run-1",
+                workflowActionId: "action-1",
+                agentSessionId: null,
+                targetType: "local_repo",
+                targetRef: ".",
+                status: "completed",
+                inputPayload: {},
+                reportPayload: { target: "." },
+                filesInspected: [],
+                diffSummary: null,
+                githubPrUrl: null,
+                startedAt: new Date(),
+                endedAt: new Date(),
                 createdAt: new Date(),
               },
             ],
@@ -341,9 +404,14 @@ describe("RunDetailPageView", () => {
                 runId: "run-1",
                 workflowActionId: "action-1",
                 agentSessionId: null,
+                capabilityGrantId: "grant-1",
+                sandboxSessionId: "ss-1",
+                parentToolCallId: null,
                 toolName: "control_plane.work_session",
+                inputSummary: "keys=goal",
                 inputPayload: {},
                 outputSummary: "completed",
+                errorSummary: null,
                 outputPayload: {},
                 status: "COMPLETED",
                 startedAt: new Date(),
@@ -391,8 +459,9 @@ describe("RunDetailPageView", () => {
     expect(screen.getAllByText("Triggers").length).toBeGreaterThan(0);
     expect(screen.getByText("Work Sessions")).toBeInTheDocument();
     expect(screen.getByText(/Error visible: yes/)).toBeInTheDocument();
-    expect(screen.getAllByText("Memory Smoke").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Second Brain Local").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Artifacts").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sandboxes").length).toBeGreaterThan(0);
     expect(screen.getByText("Cost")).toBeInTheDocument();
   });
 });

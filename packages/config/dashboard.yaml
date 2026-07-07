@@ -16,3 +16,5 @@ views:
   model_calls: true
   sandbox_smoke: true
   memory_smoke: true
+  second_brain: true
+  context_compression: true

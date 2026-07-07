@@ -19,7 +19,8 @@ def get_health() -> dict[str, object]:
     redis_client = Redis.from_url(settings.redis_url)
     redis_client.ping()
     second_brain = SecondBrainStore(settings.second_brain_path)
-    second_brain_status = second_brain.boot()
+    second_brain.boot()
+    second_brain_status = second_brain.verify_store()
     return {
         "status": "ok",
         "environment": settings.environment,
