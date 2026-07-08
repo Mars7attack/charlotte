@@ -1,0 +1,32 @@
+{
+  "$id": "https://charlotte.local/schemas/metrics.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Metrics Snapshot",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "scope_type", "scope_id", "source_hash", "generated_at", "totals"],
+  "properties": {
+    "schema_name": { "const": "metrics_snapshot" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "scope_type": { "type": "string" },
+    "scope_id": { "type": "string" },
+    "source_hash": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "totals": { "type": "object" },
+    "model_metrics": { "type": "object" },
+    "tool_metrics": { "type": "object" },
+    "sandbox_metrics": { "type": "object" },
+    "agent_metrics": { "type": "object" },
+    "goal_metrics": { "type": "object" },
+    "discussion_metrics": { "type": "object" },
+    "artifact_metrics": { "type": "object" },
+    "decision_metrics": { "type": "object" },
+    "contradiction_metrics": { "type": "object" },
+    "second_brain_metrics": { "type": "object" },
+    "context_metrics": { "type": "object" },
+    "quality_signal": { "type": "object" },
+    "source_manifest": { "type": "object" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

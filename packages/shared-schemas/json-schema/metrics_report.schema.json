@@ -1,0 +1,30 @@
+{
+  "$id": "https://charlotte.local/schemas/metrics_report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Metrics Report Export",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "totals"],
+  "properties": {
+    "schema_name": { "const": "metrics_report" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "source_snapshot_id": { "type": ["string", "null"] },
+    "totals": { "type": "object" },
+    "model_metrics": { "type": "object" },
+    "tool_metrics": { "type": "object" },
+    "sandbox_metrics": { "type": "object" },
+    "agent_metrics": { "type": "object" },
+    "goal_metrics": { "type": "object" },
+    "discussion_metrics": { "type": "object" },
+    "artifact_metrics": { "type": "object" },
+    "decision_metrics": { "type": "object" },
+    "contradiction_metrics": { "type": "object" },
+    "second_brain_metrics": { "type": "object" },
+    "context_metrics": { "type": "object" },
+    "finalization_metrics": { "type": "object" },
+    "quality_signal": { "type": "object" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

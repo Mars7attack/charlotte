@@ -1,0 +1,16 @@
+{
+  "$id": "https://charlotte.local/schemas/decision_log_export.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Decision Log Export",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "decisions"],
+  "properties": {
+    "schema_name": { "const": "decision_log" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "decisions": { "type": "array", "items": { "type": "object" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

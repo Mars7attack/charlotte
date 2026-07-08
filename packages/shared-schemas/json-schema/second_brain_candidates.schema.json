@@ -1,0 +1,18 @@
+{
+  "$id": "https://charlotte.local/schemas/second_brain_candidates.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Second Brain Candidates Export",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "knowledge_atoms", "updates", "note_refs"],
+  "properties": {
+    "schema_name": { "const": "second_brain_candidates" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "knowledge_atoms": { "type": "array", "items": { "type": "object" } },
+    "updates": { "type": "array", "items": { "type": "object" } },
+    "note_refs": { "type": "array", "items": { "type": "object" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,20 @@
+{
+  "$id": "https://charlotte.local/schemas/run_json_export.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Run JSON Export",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "run"],
+  "properties": {
+    "schema_name": { "const": "run_json_export" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "run": { "type": "object" },
+    "goals": { "type": "array", "items": { "type": "object" } },
+    "workflow_actions": { "type": "array", "items": { "type": "object" } },
+    "artifacts": { "type": "array", "items": { "type": "object" } },
+    "metrics_snapshot": { "type": ["object", "null"] },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

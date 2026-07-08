@@ -68,7 +68,7 @@ def test_post_runs_creates_goal_control_plane_run_and_enqueues_job(client, monke
     body = detail.json()
     assert body["run"]["title"] == "Smoke Charlotte"
     assert body["run"]["mode"] == "goal_control_plane"
-    assert body["run"]["config"]["phase"] == "08"
+    assert body["run"]["config"]["phase"] == "10"
     assert body["run"]["config"]["sandbox_provider"] == "local"
     assert body["run"]["config"]["network_access"] == "none"
     assert body["trigger_count"] == 0

@@ -1,0 +1,380 @@
+{
+  "$defs": {
+    "V1ArtifactSourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "source_type": {
+          "enum": [
+            "work_session",
+            "agent_session",
+            "run",
+            "decision",
+            "role_snapshot",
+            "goal",
+            "artifact",
+            "discussion",
+            "context_pack",
+            "workflow_action",
+            "metrics_snapshot",
+            "event",
+            "model_call",
+            "tool_call",
+            "sandbox_session",
+            "repo_task",
+            "knowledge_atom",
+            "second_brain_update"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 120,
+          "minLength": 2,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "output_contract": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Contract"
+        },
+        "validation_status": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Status"
+        },
+        "content_hash": {
+          "maxLength": 128,
+          "minLength": 8,
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 180,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Summary"
+        }
+      },
+      "required": [
+        "source_type",
+        "source_id",
+        "content_hash"
+      ],
+      "title": "V1ArtifactSourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": "phase10.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "contract_version": {
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "artifact_key": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Artifact Key",
+      "type": "string"
+    },
+    "artifact_family": {
+      "default": "v1",
+      "enum": [
+        "phase04",
+        "v1",
+        "supporting"
+      ],
+      "title": "Artifact Family",
+      "type": "string"
+    },
+    "rendered_filename": {
+      "maxLength": 180,
+      "minLength": 8,
+      "title": "Rendered Filename",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 180,
+      "minLength": 3,
+      "title": "Title",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 3200,
+      "minLength": 12,
+      "title": "Summary",
+      "type": "string"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/V1ArtifactSourceRef"
+      },
+      "maxItems": 48,
+      "title": "Source Refs",
+      "type": "array"
+    },
+    "source_hash": {
+      "maxLength": 128,
+      "minLength": 8,
+      "title": "Source Hash",
+      "type": "string"
+    },
+    "decisions_referenced": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Decisions Referenced",
+      "type": "array"
+    },
+    "assumptions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "known_gaps": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Known Gaps",
+      "type": "array"
+    },
+    "readiness_status": {
+      "enum": [
+        "draft",
+        "needs_review",
+        "reviewed",
+        "needs_revision",
+        "ready_for_finalization",
+        "blocked",
+        "failed",
+        "superseded"
+      ],
+      "title": "Readiness Status",
+      "type": "string"
+    },
+    "readiness_blockers": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Readiness Blockers",
+      "type": "array"
+    },
+    "generated_from_workflow_action_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Generated From Workflow Action Id"
+    },
+    "generated_from_context_pack_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Generated From Context Pack Id"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "schema_name": {
+      "const": "final_report_artifact",
+      "default": "final_report_artifact",
+      "title": "Schema Name",
+      "type": "string"
+    },
+    "artifact_type": {
+      "const": "final_report",
+      "default": "final_report",
+      "title": "Artifact Type",
+      "type": "string"
+    },
+    "concept": {
+      "maxLength": 3200,
+      "minLength": 12,
+      "title": "Concept",
+      "type": "string"
+    },
+    "mvp_and_scope": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Mvp And Scope",
+      "type": "array"
+    },
+    "architecture": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Architecture",
+      "type": "array"
+    },
+    "marketing": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Marketing",
+      "type": "array"
+    },
+    "backlog": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Backlog",
+      "type": "array"
+    },
+    "risks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Risks",
+      "type": "array"
+    },
+    "decisions": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Decisions",
+      "type": "array"
+    },
+    "metrics": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Metrics",
+      "type": "array"
+    },
+    "timeline": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Timeline",
+      "type": "array"
+    },
+    "prototypes_and_github": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Prototypes And Github",
+      "type": "array"
+    },
+    "second_brain_candidates": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Second Brain Candidates",
+      "type": "array"
+    },
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 24,
+      "title": "Limitations",
+      "type": "array"
+    },
+    "final_review": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Final Review",
+      "type": "object"
+    },
+    "project_director_validation": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Project Director Validation",
+      "type": "object"
+    }
+  },
+  "required": [
+    "artifact_key",
+    "rendered_filename",
+    "title",
+    "summary",
+    "source_hash",
+    "readiness_status",
+    "generated_at",
+    "concept"
+  ],
+  "title": "FinalReportArtifact",
+  "type": "object"
+}

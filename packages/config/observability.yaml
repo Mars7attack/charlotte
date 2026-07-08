@@ -1,5 +1,33 @@
 timeline_page_size: 300
 payload_level: detailed
+metrics:
+  contract_version: phase10.v1
+  scopes:
+    - run
+    - agent
+    - goal
+    - work_session
+    - artifact
+    - discussion
+    - sandbox
+    - tool
+    - model
+    - second_brain
+    - context
+    - finalization
+  exclude_audit_events_from_source_hash: true
+exports:
+  max_string_length: 2000
+  max_list_items: 120
+  max_dict_items: 120
+  redact_key_markers:
+    - secret
+    - token
+    - password
+    - authorization
+    - api_key
+    - apikey
+    - key
 event_types:
   - run_created
   - agent_registry_loaded
@@ -103,6 +131,17 @@ event_types:
   - tool_called
   - control_loop_completed
   - control_loop_paused
+  - metrics_snapshot_requested
   - metrics_snapshot_created
+  - metrics_snapshot_reused
+  - metrics_snapshot_superseded
+  - metrics_snapshot_failed
+  - run_export_created
+  - run_comparison_created
+  - run_finalization_requested
+  - run_finalization_started
+  - run_finalization_completed
+  - run_finalization_failed
+  - run_finalization_skipped
   - run_completed
   - run_failed

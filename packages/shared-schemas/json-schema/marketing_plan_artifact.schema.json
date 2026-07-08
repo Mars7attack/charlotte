@@ -7,13 +7,22 @@
           "enum": [
             "work_session",
             "agent_session",
+            "run",
             "decision",
             "role_snapshot",
             "goal",
             "artifact",
             "discussion",
             "context_pack",
-            "workflow_action"
+            "workflow_action",
+            "metrics_snapshot",
+            "event",
+            "model_call",
+            "tool_call",
+            "sandbox_session",
+            "repo_task",
+            "knowledge_atom",
+            "second_brain_update"
           ],
           "title": "Source Type",
           "type": "string"

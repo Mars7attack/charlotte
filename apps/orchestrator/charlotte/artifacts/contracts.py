@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from charlotte.artifacts.v1_contracts import (
     ArtifactReadiness,
     BacklogArtifact,
+    FinalReportArtifact,
     FinalReportReadinessArtifact,
     MarketingPlanArtifact,
     PrdArtifact,
@@ -27,6 +28,7 @@ class ArtifactSourceRef(BaseModel):
     source_type: Literal[
         "work_session",
         "agent_session",
+        "run",
         "decision",
         "role_snapshot",
         "goal",
@@ -34,6 +36,14 @@ class ArtifactSourceRef(BaseModel):
         "discussion",
         "context_pack",
         "workflow_action",
+        "metrics_snapshot",
+        "event",
+        "model_call",
+        "tool_call",
+        "sandbox_session",
+        "repo_task",
+        "knowledge_atom",
+        "second_brain_update",
     ]
     source_id: str = Field(min_length=2, max_length=120)
     output_contract: str | None = Field(default=None, max_length=120)
@@ -284,6 +294,7 @@ ARTIFACT_CONTRACT_MODEL_REGISTRY: dict[str, type[BaseModel]] = {
     "backlog_artifact": BacklogArtifact,
     "risk_review_artifact": RiskReviewArtifact,
     "final_report_readiness": FinalReportReadinessArtifact,
+    "final_report_artifact": FinalReportArtifact,
 }
 
 
@@ -302,6 +313,7 @@ ARTIFACT_CONTRACT_SCHEMA_FILES: dict[str, str] = {
     "backlog_artifact": "backlog_artifact.schema.json",
     "risk_review_artifact": "risk_review_artifact.schema.json",
     "final_report_readiness": "final_report_readiness.schema.json",
+    "final_report_artifact": "final_report_artifact.schema.json",
 }
 
 
@@ -451,6 +463,18 @@ ARTIFACT_SPECS: tuple[ArtifactTypeSpec, ...] = (
         owner_role="project_director",
         goal_title="Artifact generation for Final Report Readiness",
         description="Generate a bounded readiness report for finalization without validating the run final report.",
+    ),
+    ArtifactTypeSpec(
+        artifact_key="07_final_report",
+        canonical_key="final_report",
+        artifact_family="v1",
+        artifact_type="final_report",
+        contract_name="final_report_artifact",
+        display_name="07 Final Report",
+        rendered_filename="07_final_report.md",
+        owner_role="project_director",
+        goal_title="Run finalization for 07 Final Report",
+        description="Generate the V1 final report from current artifacts, decisions, metrics, timeline, and explicit limitations.",
     ),
 )
 

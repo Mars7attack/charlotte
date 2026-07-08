@@ -251,7 +251,17 @@ def test_goal_control_plane_graph_persists_control_plane_chain(db_session, monke
     graph.invoke({"run_id": run.id})
     db_session.refresh(run)
 
-    assert run.status == RunStatus.COMPLETED
+    assert run.status == RunStatus.RUNNING
+    assert run.stop_reason in {
+        "incomplete_required_outputs",
+        "missing_required_metrics",
+        "missing_required_exports",
+        "required_goals_not_validated",
+        "final_review_required",
+        "arbitration_required",
+        "second_brain_candidates_pending",
+        "iteration_limit_reached",
+    }
     assert len(run.goals) >= 3
     assert len(run.triggers) >= 2
     assert len(run.workflow_actions) >= 2
@@ -271,7 +281,7 @@ def test_goal_control_plane_graph_persists_control_plane_chain(db_session, monke
     assert "review_report_created" in event_types
     assert "artifact_version_created" in event_types
     assert "artifact_review_completed" in event_types
-    assert "control_loop_completed" in event_types or "control_loop_paused" in event_types
+    assert "control_loop_paused" in event_types
 
 
 def test_goal_control_plane_graph_keeps_run_running_when_paused(db_session, monkeypatch) -> None:
@@ -532,8 +542,17 @@ def test_continue_run_resumes_from_checkpoint_without_replaying_llm(db_session, 
     _invoke_run_graph(run.id, resume=True)
     db_session.refresh(run)
 
-    assert run.status == RunStatus.COMPLETED
-    assert run.stop_reason == "actions_drained"
+    assert run.status == RunStatus.RUNNING
+    assert run.stop_reason in {
+        "incomplete_required_outputs",
+        "missing_required_metrics",
+        "missing_required_exports",
+        "required_goals_not_validated",
+        "final_review_required",
+        "arbitration_required",
+        "second_brain_candidates_pending",
+        "iteration_limit_reached",
+    }
     required_goals = [goal for goal in run.goals if goal.priority == GoalPriority.REQUIRED]
     assert required_goals
     assert all(goal.status == GoalStatus.VALIDATED for goal in required_goals)

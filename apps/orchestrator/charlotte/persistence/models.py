@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Index, Numeric, Text, UniqueConstraint, event
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Index, Numeric, Text, UniqueConstraint, event, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON, Uuid
@@ -180,7 +180,18 @@ class EventType(str, Enum):
     GITHUB_OPERATION_COMPLETED = "github_operation_completed"
     CONTROL_LOOP_COMPLETED = "control_loop_completed"
     CONTROL_LOOP_PAUSED = "control_loop_paused"
+    METRICS_SNAPSHOT_REQUESTED = "metrics_snapshot_requested"
     METRICS_SNAPSHOT_CREATED = "metrics_snapshot_created"
+    METRICS_SNAPSHOT_REUSED = "metrics_snapshot_reused"
+    METRICS_SNAPSHOT_SUPERSEDED = "metrics_snapshot_superseded"
+    METRICS_SNAPSHOT_FAILED = "metrics_snapshot_failed"
+    RUN_EXPORT_CREATED = "run_export_created"
+    RUN_COMPARISON_CREATED = "run_comparison_created"
+    RUN_FINALIZATION_REQUESTED = "run_finalization_requested"
+    RUN_FINALIZATION_STARTED = "run_finalization_started"
+    RUN_FINALIZATION_COMPLETED = "run_finalization_completed"
+    RUN_FINALIZATION_FAILED = "run_finalization_failed"
+    RUN_FINALIZATION_SKIPPED = "run_finalization_skipped"
     RUN_COMPLETED = "run_completed"
     RUN_FAILED = "run_failed"
 
@@ -323,6 +334,7 @@ class ArtifactType(str, Enum):
     BACKLOG = "backlog"
     RISK_REVIEW = "risk_review"
     FINAL_REPORT_READINESS = "final_report_readiness"
+    FINAL_REPORT = "final_report"
 
 
 class ArtifactStatus(str, Enum):
@@ -604,7 +616,10 @@ class GoalStatusHistory(Base):
 
 class Event(Base):
     __tablename__ = "events"
-    __table_args__ = (Index("ix_events_run_id_created_at", "run_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_events_run_id_created_at", "run_id", "created_at"),
+        Index("ix_events_run_type_created_at", "run_id", "event_type", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
@@ -669,18 +684,58 @@ class ModelCall(Base):
 
 class MetricsSnapshot(Base):
     __tablename__ = "metrics_snapshots"
-    __table_args__ = (Index("ix_metrics_snapshots_run_id_created_at", "run_id", "created_at"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id",
+            "scope_type",
+            "scope_id",
+            "source_hash",
+            "contract_version",
+            name="uq_metrics_snapshots_logical",
+        ),
+        Index("ix_metrics_snapshots_run_id_created_at", "run_id", "created_at"),
+        Index("ix_metrics_snapshots_run_scope", "run_id", "scope_type", "scope_id"),
+        Index("ix_metrics_snapshots_run_scope_current", "run_id", "scope_type", "is_current"),
+        Index("ix_metrics_snapshots_dedupe_key", "dedupe_key"),
+        Index("ix_metrics_snapshots_source_hash", "source_hash"),
+        Index(
+            "uq_metrics_snapshots_current",
+            "run_id",
+            "scope_type",
+            "scope_id",
+            "contract_version",
+            unique=True,
+            postgresql_where=text("is_current IS TRUE"),
+            sqlite_where=text("is_current IS 1"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(UUIDColumn, ForeignKey("runs.id", ondelete="CASCADE"))
+    scope_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scope_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     tokens_in: Mapped[int] = mapped_column(default=0)
     tokens_out: Mapped[int] = mapped_column(default=0)
     cost_estimate: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_VARIANT, default=dict)
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    generated_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    supersedes_snapshot_id: Mapped[str | None] = mapped_column(
+        UUIDColumn, ForeignKey("metrics_snapshots.id", ondelete="SET NULL"), nullable=True
+    )
+    is_current: Mapped[bool | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
     run: Mapped[Run] = relationship(back_populates="metrics_snapshots")
+    supersedes_snapshot: Mapped["MetricsSnapshot | None"] = relationship(
+        remote_side=lambda: [MetricsSnapshot.id],
+        back_populates="superseded_by",
+    )
+    superseded_by: Mapped[list["MetricsSnapshot"]] = relationship(back_populates="supersedes_snapshot")
 
 
 class SandboxSession(Base):
@@ -1048,6 +1103,7 @@ class WorkflowAction(Base):
     __table_args__ = (
         UniqueConstraint("trigger_id", "action_type", "dedupe_key", name="uq_workflow_actions_trigger_action"),
         Index("ix_workflow_actions_run_id_status_created_at", "run_id", "status", "created_at"),
+        Index("ix_workflow_actions_run_type_status_created_at", "run_id", "action_type", "status", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(UUIDColumn, primary_key=True, default=lambda: str(uuid4()))
@@ -1224,6 +1280,7 @@ class Artifact(Base):
     __table_args__ = (
         UniqueConstraint("run_id", "artifact_key", name="uq_artifacts_run_key"),
         Index("ix_artifacts_run_id_artifact_type_status_created_at", "run_id", "artifact_type", "status", "created_at"),
+        Index("ix_artifacts_run_key_status", "run_id", "artifact_key", "status"),
         Index("ix_artifacts_run_id_goal_id", "run_id", "goal_id"),
         Index("ix_artifacts_run_id_canonical_key", "run_id", "canonical_key"),
         Index("ix_artifacts_run_id_artifact_family", "run_id", "artifact_family"),

@@ -5,8 +5,9 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.inspection import inspect as sa_inspect
 from sqlalchemy import select
@@ -15,7 +16,12 @@ from sqlalchemy.orm import Session, selectinload
 from charlotte.agents.project_director import ensure_project_director_agent
 from charlotte.artifacts.contracts import artifact_spec_by_key
 from charlotte.config.settings import get_settings
+from charlotte.control_plane.dispatcher import ActionDispatcher
 from charlotte.goals.engine import GoalEngine
+from charlotte.metrics.collector import MetricsCollector
+from charlotte.metrics.comparison import RunComparisonService
+from charlotte.metrics.exports import RunExportService
+from charlotte.metrics.snapshots import MetricsSnapshotStore
 from charlotte.persistence.db import get_db_session
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
@@ -33,6 +39,7 @@ from charlotte.persistence.models import (
     Goal,
     GoalPriority,
     KnowledgeAtom,
+    MetricsSnapshot,
     ModelCall,
     RepoTask,
     RoleSnapshot,
@@ -53,6 +60,7 @@ from charlotte.persistence.models import (
     WorkSession,
 )
 from charlotte.second_brain.store import SecondBrainStore
+from charlotte.validation.manager import ValidationManager
 from charlotte.workers.jobs import start_run
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -100,6 +108,12 @@ class ArbitrationRequestPayload(BaseModel):
     artifact_revision_requests: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class MetricsSnapshotRecalculatePayload(BaseModel):
+    scope_type: str = "run"
+    scope_id: str | None = None
+    generated_by: str = "api.internal.metrics_recalculate"
+
+
 def now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -116,6 +130,20 @@ def model_to_dict(model: Any) -> dict[str, Any]:
 def _internal_api_enabled() -> None:
     if not get_settings().enable_internal_control_api:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Internal control API is disabled.")
+
+
+def _normalize_run_ids(run_ids: list[str]) -> list[str]:
+    normalized: list[str] = []
+    for entry in run_ids:
+        normalized.extend(item.strip() for item in entry.split(",") if item.strip())
+    return list(dict.fromkeys(normalized))
+
+
+def _snapshot_to_payload(snapshot: MetricsSnapshot) -> dict[str, Any]:
+    return {
+        **model_to_dict(snapshot),
+        "metrics": snapshot.metrics if isinstance(snapshot.metrics, dict) else snapshot.payload,
+    }
 
 
 @router.post("", response_model=RunCreateResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -136,7 +164,7 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
         status=RunStatus.CREATED,
         global_goal=global_goal,
         config={
-            "phase": "08",
+            "phase": "10",
             "graph_mode": "bootstrap_observable" if is_bootstrap else "goal_control_plane",
             "sandbox_provider": settings.sandbox_provider,
             "network_access": "none",
@@ -175,6 +203,18 @@ def create_run(payload: RunCreateRequest, session: Session = Depends(get_db_sess
 
     start_run.send(run.id)
     return RunCreateResponse(run_id=run.id, status=run.status.value)
+
+
+@router.get("/compare")
+def compare_runs(
+    run_ids: list[str] = Query(...),
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    normalized_run_ids = _normalize_run_ids(run_ids)
+    try:
+        return RunComparisonService(session).compare(normalized_run_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/{run_id}")
@@ -234,6 +274,228 @@ def get_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str
         "state_digest_count": len(run.state_digests),
         "role_snapshot_count": len(run.role_snapshots),
         "tool_call_count": len(run.tool_calls),
+    }
+
+
+@router.get("/{run_id}/overview")
+def get_run_overview(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    snapshot_store = MetricsSnapshotStore(session)
+    current_snapshot = snapshot_store.get_current(run_id=run_id, scope_type="run", scope_id=run_id)
+    metrics = MetricsCollector(session).collect_run(run_id).model_dump(mode="json")
+    return {
+        "run": model_to_dict(run),
+        "overview": metrics["totals"],
+        "quality_signal": metrics["quality_signal"],
+        "source_snapshot_id": current_snapshot.id if current_snapshot is not None else None,
+        "exports": {
+            "metrics_report": f"/runs/{run_id}/exports/metrics-report",
+            "timeline": f"/runs/{run_id}/exports/timeline",
+            "decision_log": f"/runs/{run_id}/exports/decision-log",
+            "second_brain_candidates": f"/runs/{run_id}/exports/second-brain-candidates",
+            "artifact_bundle_manifest": f"/runs/{run_id}/exports/artifact-bundle-manifest",
+            "artifact_bundle": f"/runs/{run_id}/exports/artifact-bundle",
+            "metrics_csv": f"/runs/{run_id}/exports/metrics-csv",
+            "run_json": f"/runs/{run_id}/exports/run-json",
+        },
+    }
+
+
+@router.get("/{run_id}/metrics")
+def get_run_metrics(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    snapshot = MetricsSnapshotStore(session).get_current(run_id=run_id, scope_type="run", scope_id=run_id)
+    metrics = MetricsCollector(session).collect_run(run_id).model_dump(mode="json")
+    return {
+        "metrics": metrics,
+        "source_snapshot_id": snapshot.id if snapshot is not None else None,
+    }
+
+
+@router.get("/{run_id}/metrics/snapshots")
+def get_run_metric_snapshots(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    snapshots = session.scalars(
+        select(MetricsSnapshot)
+        .where(MetricsSnapshot.run_id == run_id)
+        .order_by(MetricsSnapshot.scope_type.asc(), MetricsSnapshot.scope_id.asc(), MetricsSnapshot.created_at.desc())
+    ).all()
+    return {"metrics_snapshots": [_snapshot_to_payload(snapshot) for snapshot in snapshots]}
+
+
+@router.post("/{run_id}/metrics/snapshots/recalculate")
+def recalculate_metrics_snapshot(
+    run_id: str,
+    payload: MetricsSnapshotRecalculatePayload,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    _internal_api_enabled()
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    collector = MetricsCollector(session, event_store=EventStore(session))
+    try:
+        if payload.scope_type == "run":
+            result = collector.materialize_run_snapshot(
+                run_id,
+                generated_by=payload.generated_by,
+                emit_events=True,
+            )
+        else:
+            result = collector.materialize_scope_snapshot(
+                run_id,
+                payload.scope_type,
+                payload.scope_id or run_id,
+                generated_by=payload.generated_by,
+                emit_events=True,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    session.commit()
+    return {
+        "snapshot": _snapshot_to_payload(result.snapshot),
+        "action": result.action,
+        "previous_snapshot_id": result.previous_snapshot_id,
+    }
+
+
+@router.get("/{run_id}/exports/metrics-report")
+def export_metrics_report(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).metrics_report(run_id)
+
+
+@router.get("/{run_id}/exports/timeline")
+def export_timeline(
+    run_id: str,
+    include_audit_events: bool = False,
+    session: Session = Depends(get_db_session),
+) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).timeline_export(run_id, include_audit_events=include_audit_events)
+
+
+@router.get("/{run_id}/exports/decision-log")
+def export_decision_log(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).decision_log(run_id)
+
+
+@router.get("/{run_id}/exports/second-brain-candidates")
+def export_second_brain_candidates(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).second_brain_candidates(run_id)
+
+
+@router.get("/{run_id}/exports/artifact-bundle-manifest")
+def export_artifact_bundle_manifest(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).artifact_bundle_manifest(run_id)
+
+
+@router.get("/{run_id}/exports/artifact-bundle")
+def export_artifact_bundle(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).artifact_bundle(run_id)
+
+
+@router.get("/{run_id}/exports/run-json")
+def export_run_json(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return RunExportService(session).run_json(run_id)
+
+
+@router.get("/{run_id}/exports/metrics-csv", response_class=PlainTextResponse)
+def export_metrics_csv(run_id: str, session: Session = Depends(get_db_session)) -> PlainTextResponse:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return PlainTextResponse(RunExportService(session).metrics_csv(run_id), media_type="text/csv")
+
+
+@router.get("/{run_id}/validation/readiness")
+def get_validation_readiness(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return ValidationManager(session).evaluate_run(run_id).model_dump(mode="json")
+
+
+@router.get("/{run_id}/validation/checks")
+def get_validation_checks(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    if session.get(Run, run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return ValidationManager(session).checks_for_run(run_id)
+
+
+@router.post("/{run_id}/finalize", status_code=status.HTTP_202_ACCEPTED)
+def finalize_run(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    _internal_api_enabled()
+    settings = get_settings()
+    run = session.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    event_store = EventStore(session)
+    readiness = ValidationManager(session).evaluate_run(run_id)
+    dedupe_key = f"manual-run-finalization:{run_id}:{readiness.source_hash}:phase10.v1"
+    action = session.scalar(
+        select(WorkflowAction).where(WorkflowAction.run_id == run_id, WorkflowAction.dedupe_key == dedupe_key)
+    )
+    if action is None:
+        action = WorkflowAction(
+            run_id=run_id,
+            trigger_id=None,
+            dedupe_key=dedupe_key,
+            action_type=WorkflowActionType.RUN_FINALIZATION,
+            requested_by="api.post_runs_finalize",
+            assigned_to="project_director",
+            status=WorkflowActionStatus.PENDING,
+            reason="Manual run finalization request.",
+            input_payload={
+                "source_type": "run",
+                "source_id": run_id,
+                "manual_request": True,
+                "readiness_status": readiness.readiness_status,
+                "source_hash": readiness.source_hash,
+            },
+        )
+        session.add(action)
+        session.flush()
+        event_store.append_event(
+            run_id=run_id,
+            source_type="workflow_action",
+            source_id=action.id,
+            event_type=EventType.WORKFLOW_ACTION_CREATED,
+            summary=action.reason,
+            payload={
+                "workflow_action_id": action.id,
+                "action_type": action.action_type.value,
+                "dedupe_key": action.dedupe_key,
+                "manual_request": True,
+                "readiness_status": readiness.readiness_status,
+            },
+        )
+    if action.status == WorkflowActionStatus.PENDING:
+        dispatcher = ActionDispatcher(
+            session=session,
+            event_store=event_store,
+            goal_engine=GoalEngine(session=session, settings=settings, event_store=event_store),
+            settings=settings,
+        )
+        action = dispatcher.dispatch_action(action.id)
+    session.commit()
+    return {
+        "workflow_action": model_to_dict(action),
+        "readiness": readiness.model_dump(mode="json"),
+        "output_payload": action.output_payload,
     }
 
 
@@ -593,6 +855,26 @@ def get_final_report_readiness(run_id: str, session: Session = Depends(get_db_se
         "artifact": model_to_dict(artifact) if artifact is not None else None,
         "current_version": model_to_dict(artifact.current_version) if artifact is not None and artifact.current_version is not None else None,
         "versions": [model_to_dict(version) for version in artifact.versions] if artifact is not None else [],
+    }
+
+
+@router.get("/{run_id}/final-report")
+def get_final_report(run_id: str, session: Session = Depends(get_db_session)) -> dict[str, Any]:
+    artifact = session.scalar(
+        select(Artifact)
+        .where(Artifact.run_id == run_id, Artifact.artifact_key == "07_final_report")
+        .options(selectinload(Artifact.current_version), selectinload(Artifact.versions))
+    )
+    if artifact is None or artifact.current_version is None:
+        raise HTTPException(status_code=404, detail="Final report not found")
+    return {
+        "artifact": model_to_dict(artifact),
+        "current_version": {
+            **model_to_dict(artifact.current_version),
+            "structured_content": artifact.current_version.structured_payload,
+            "content_markdown": artifact.current_version.content,
+        },
+        "version_count": len(artifact.versions),
     }
 
 

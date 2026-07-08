@@ -145,6 +145,44 @@ def render_markdown(payload: dict[str, Any]) -> str:
         lines.extend(_list_section("Final Report Sections Blocked", payload.get("final_report_sections_blocked")))
         lines.extend(_list_section("Recommended Next Actions", payload.get("recommended_next_actions")))
         lines.extend(_paragraph_section("Final Validation Statement", payload.get("final_validation_statement")))
+    elif artifact_type == "final_report":
+        lines.extend(_paragraph_section("Concept", payload.get("concept")))
+        lines.extend(_list_section("MVP et scope", payload.get("mvp_and_scope")))
+        lines.extend(_list_section("Architecture", payload.get("architecture")))
+        lines.extend(_list_section("Marketing", payload.get("marketing")))
+        lines.extend(_list_section("Backlog", payload.get("backlog")))
+        lines.extend(_list_section("Risques", payload.get("risks")))
+        lines.extend(_list_section("Decisions", payload.get("decisions")))
+        lines.extend(_list_section("Open questions", payload.get("open_questions")))
+        lines.extend(_list_section("Metrics", payload.get("metrics")))
+        lines.extend(_list_section("Timeline", payload.get("timeline")))
+        lines.extend(_list_section("Prototypes et GitHub", payload.get("prototypes_and_github")))
+        lines.extend(_list_section("Second Brain candidates", payload.get("second_brain_candidates")))
+        lines.extend(_list_section("Limitations", payload.get("limitations")))
+        final_review = payload.get("final_review")
+        if isinstance(final_review, dict):
+            lines.extend(
+                _list_section(
+                    "Final review",
+                    [
+                        f"{key}: {value}"
+                        for key, value in final_review.items()
+                        if str(value).strip()
+                    ],
+                )
+            )
+        director_validation = payload.get("project_director_validation")
+        if isinstance(director_validation, dict):
+            lines.extend(
+                _list_section(
+                    "Project Director validation",
+                    [
+                        f"{key}: {value}"
+                        for key, value in director_validation.items()
+                        if str(value).strip()
+                    ],
+                )
+            )
 
     lines.extend(_list_section("Assumptions", payload.get("assumptions")))
     lines.extend(_list_section("Open Questions", payload.get("open_questions")))

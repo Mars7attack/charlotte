@@ -1,0 +1,16 @@
+{
+  "$id": "https://charlotte.local/schemas/artifact_bundle_manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Artifact Bundle Manifest",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "artifacts"],
+  "properties": {
+    "schema_name": { "const": "artifact_bundle_manifest" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "artifacts": { "type": "array", "items": { "type": "object" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,32 @@
+{
+  "$id": "https://charlotte.local/schemas/run_comparison.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Run Comparison",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "generated_at", "run_ids", "source_snapshot_ids", "rows"],
+  "properties": {
+    "schema_name": { "const": "run_comparison" },
+    "schema_version": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "run_ids": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+    "source_snapshot_ids": { "type": "object" },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["metric", "label", "direction", "base_run_id", "values", "deltas"],
+        "properties": {
+          "metric": { "type": "string" },
+          "label": { "type": "string" },
+          "direction": { "type": "string" },
+          "base_run_id": { "type": "string" },
+          "values": { "type": "object" },
+          "deltas": { "type": "object" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

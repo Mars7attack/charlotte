@@ -1,0 +1,45 @@
+{
+  "$id": "https://charlotte.local/schemas/validation_readiness.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Validation Readiness",
+  "type": "object",
+  "required": [
+    "schema_name",
+    "schema_version",
+    "run_id",
+    "generated_at",
+    "readiness_status",
+    "can_finalize",
+    "checks",
+    "source_hash"
+  ],
+  "properties": {
+    "schema_name": { "const": "validation_readiness" },
+    "schema_version": { "const": "phase10.v1" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "required_goals_total": { "type": "integer", "minimum": 0 },
+    "required_goals_validated": { "type": "integer", "minimum": 0 },
+    "required_goals_blocked": { "type": "integer", "minimum": 0 },
+    "missing_validation_criteria": { "type": "array", "items": { "type": "object" } },
+    "missing_artifacts": { "type": "array", "items": { "type": "string" } },
+    "artifact_gaps": { "type": "array", "items": { "type": "object" } },
+    "missing_metrics": { "type": "array", "items": { "type": "string" } },
+    "missing_exports": { "type": "array", "items": { "type": "string" } },
+    "second_brain_pending_candidates": { "type": "array", "items": { "type": "object" } },
+    "recommended_reviews": { "type": "array", "items": { "type": "object" } },
+    "recommended_arbitrations": { "type": "array", "items": { "type": "object" } },
+    "blockers": { "type": "array", "items": { "type": "object" } },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "readiness_status": {
+      "enum": ["not_ready", "needs_review", "needs_arbitration", "blocked", "ready_with_gaps", "ready", "finalized", "failed"]
+    },
+    "can_finalize": { "type": "boolean" },
+    "goals": { "type": "array", "items": { "type": "object" } },
+    "artifacts": { "type": "array", "items": { "type": "object" } },
+    "checks": { "type": "array", "items": { "type": "object" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } },
+    "source_hash": { "type": "string", "minLength": 8 }
+  },
+  "additionalProperties": false
+}

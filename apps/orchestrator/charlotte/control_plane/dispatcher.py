@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from charlotte.arbitration.project_director import ProjectDirectorArbitrationService
 from charlotte.agents.registry import AgentRegistry
 from charlotte.artifacts.contracts import artifact_spec_by_key
+from charlotte.artifacts.final_report import FinalReportService
 from charlotte.artifacts.manager import ArtifactManager
 from charlotte.artifacts.repositories import ArtifactRepository, ArtifactVersionRepository
 from charlotte.artifacts.revisions import ArtifactRevisionService
@@ -23,6 +24,7 @@ from charlotte.control_plane.work_sessions import build_rollup_report, finalize_
 from charlotte.goals.engine import GoalEngine
 from charlotte.llm.model_router import ModelRouter
 from charlotte.llm.openrouter import OpenRouterClient
+from charlotte.metrics.collector import MetricsCollector
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
     Agent,
@@ -56,6 +58,8 @@ from charlotte.sandbox.manager import SandboxManager
 from charlotte.tools.executor import ToolExecutor
 from charlotte.tools.registry import build_default_registry
 from charlotte.tools.tool_context import ToolContext
+from charlotte.validation.finalization import RunFinalizationService
+from charlotte.validation.manager import ValidationManager
 from charlotte.work_sessions.domain_sessions import DomainSessionService
 
 
@@ -166,6 +170,17 @@ class ActionDispatcher:
             event_store=event_store,
             store=self.context_broker.second_brain,
         )
+        self.validation_manager = ValidationManager(session)
+        self.run_finalization_service = RunFinalizationService(
+            session=session,
+            event_store=event_store,
+            validation_manager=self.validation_manager,
+            final_report_service=FinalReportService(
+                session=session,
+                event_store=event_store,
+                artifact_manager=self.artifact_manager,
+            ),
+        )
         self.sandbox_manager = SandboxManager(self.settings)
         self.tool_executor = ToolExecutor(
             build_default_registry(),
@@ -231,8 +246,18 @@ class ActionDispatcher:
                 else:
                     self._complete_action(action, output_payload=output_payload)
             elif action.action_type == WorkflowActionType.RUN_FINALIZATION:
-                output_payload = {"status": "completed", "reason": "all_required_goals_validated"}
-                self._skip_action(action, output_payload=output_payload)
+                output_payload = self._execute_run_finalization(action)
+                self._complete_action(action, output_payload=output_payload)
+                if output_payload.get("status") == "finalized":
+                    metrics_result = MetricsCollector(self.session, event_store=self.event_store).materialize_run_snapshot(
+                        action.run_id,
+                        generated_by="run_finalization.completed",
+                        emit_events=True,
+                    )
+                    export_refs = output_payload.setdefault("export_refs", {})
+                    if isinstance(export_refs, dict):
+                        export_refs["metrics_snapshot"] = f"/runs/{action.run_id}/metrics/snapshots/{metrics_result.snapshot.id}"
+                    action.output_payload = output_payload
             elif action.action_type == WorkflowActionType.CONTEXT_COMPRESSION:
                 output_payload = self._execute_context_compression(action)
                 if output_payload.get("status") == "skipped":
@@ -667,6 +692,25 @@ class ActionDispatcher:
             "source_hash": result.source_hash,
             "skipped": result.skipped,
         }
+
+    def _execute_run_finalization(self, action: WorkflowAction) -> dict[str, Any]:
+        run = self.session.get(Run, action.run_id)
+        if run is None:
+            raise RuntimeError(f"Run {action.run_id} not found.")
+        self.event_store.append_event(
+            run_id=action.run_id,
+            source_type="workflow_action",
+            source_id=action.id,
+            event_type=EventType.RUN_FINALIZATION_REQUESTED,
+            summary="Run finalization requested.",
+            payload={
+                "workflow_action_id": action.id,
+                "trigger_id": action.trigger_id,
+                "dedupe_key": action.dedupe_key,
+            },
+        )
+        result = self.run_finalization_service.finalize(run=run, workflow_action=action)
+        return result.model_dump(mode="json")
 
     def _should_use_placeholder_arbitration(self, action: WorkflowAction, goal: Goal | None) -> bool:
         if goal is None:

@@ -1,0 +1,37 @@
+{
+  "$id": "https://charlotte.local/schemas/run_finalization_result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Run Finalization Result",
+  "type": "object",
+  "required": [
+    "schema_name",
+    "schema_version",
+    "run_id",
+    "workflow_action_id",
+    "generated_at",
+    "status",
+    "stop_reason",
+    "readiness_status",
+    "readiness_source_hash",
+    "final_summary"
+  ],
+  "properties": {
+    "schema_name": { "const": "run_finalization_result" },
+    "schema_version": { "const": "phase10.v1" },
+    "run_id": { "type": "string" },
+    "workflow_action_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "status": { "enum": ["finalized", "blocked", "failed", "skipped"] },
+    "stop_reason": { "type": "string" },
+    "readiness_status": { "type": "string" },
+    "readiness_source_hash": { "type": "string", "minLength": 8 },
+    "final_report_artifact_id": { "type": ["string", "null"] },
+    "final_report_version_id": { "type": ["string", "null"] },
+    "final_summary": { "type": "string" },
+    "export_refs": { "type": "object", "additionalProperties": { "type": "string" } },
+    "blockers": { "type": "array", "items": { "type": "object" } },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "source_refs": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": false
+}

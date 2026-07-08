@@ -23,6 +23,7 @@ from charlotte.graph.checkpoints import GraphCheckpointManager
 from charlotte.graph.state import RunGraphState
 from charlotte.llm.model_router import ModelRouter
 from charlotte.llm.openrouter import OpenRouterClient, OpenRouterProviderError
+from charlotte.metrics.collector import MetricsCollector
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
     Agent,
@@ -455,122 +456,15 @@ class BaseRunNodes:
         self.session.commit()
         return {**state, "knowledge_atom_id": atom.id, "second_brain_update_id": update.id}
 
-    def persist_metrics_snapshot(self, run_id: str, *, extra_payload: dict[str, Any]) -> MetricsSnapshot:
-        run = self._require_run(run_id)
-        self.session.refresh(run)
-        tokens_in = sum(call.input_tokens or 0 for call in run.model_calls)
-        tokens_out = sum(call.output_tokens or 0 for call in run.model_calls)
-        total_cost = sum((self._model_call_cost(call) for call in run.model_calls), start=Decimal("0"))
-        latency_total = sum(call.latency_ms or 0 for call in run.model_calls) or None
-        invalid_outputs = [
-            agent_session
-            for agent_session in run.agent_sessions
-            if agent_session.validation_status and agent_session.validation_status.value == "invalid"
-        ]
-        repair_attempts = sum(agent_session.repair_attempts for agent_session in run.agent_sessions)
-        per_agent: dict[str, dict[str, int]] = {}
-        for agent_session in run.agent_sessions:
-            role = agent_session.agent.role if agent_session.agent is not None else "unknown"
-            entry = per_agent.setdefault(
-                role,
-                {
-                    "sessions": 0,
-                    "tokens_in": 0,
-                    "tokens_out": 0,
-                    "cost_estimate": 0.0,
-                    "invalid_outputs": 0,
-                    "repair_attempts": 0,
-                },
-            )
-            entry["sessions"] += 1
-            entry["invalid_outputs"] += (
-                1 if agent_session.validation_status and agent_session.validation_status.value == "invalid" else 0
-            )
-            entry["repair_attempts"] += agent_session.repair_attempts
-        for call in run.model_calls:
-            role = call.agent_session.agent.role if call.agent_session and call.agent_session.agent is not None else "unknown"
-            entry = per_agent.setdefault(
-                role,
-                {
-                    "sessions": 0,
-                    "tokens_in": 0,
-                    "tokens_out": 0,
-                    "cost_estimate": 0.0,
-                    "invalid_outputs": 0,
-                    "repair_attempts": 0,
-                },
-            )
-            entry["tokens_in"] += call.input_tokens or 0
-            entry["tokens_out"] += call.output_tokens or 0
-            entry["cost_estimate"] += float(self._model_call_cost(call))
-
-        decisions_by_role: dict[str, int] = {}
-        for decision in run.decisions:
-            role = decision.owner_agent.role if decision.owner_agent is not None else "unknown"
-            decisions_by_role[role] = decisions_by_role.get(role, 0) + 1
-
-        rollups_by_role: dict[str, int] = {}
-        for work_session in run.work_sessions:
-            role = work_session.owner_agent.role if work_session.owner_agent is not None else "unknown"
-            rollups_by_role[role] = rollups_by_role.get(role, 0) + (1 if work_session.rollup_report else 0)
-
-        review_sessions = [session for session in run.agent_sessions if session.output_contract == "review_report"]
-        arbitration_sessions = [session for session in run.agent_sessions if session.output_contract == "arbitration_result"]
-        artifact_revisions = [
-            version
-            for artifact in run.artifacts
-            for version in artifact.versions
-            if getattr(version, "revised_from_version_id", None)
-        ]
-
-        snapshot = MetricsSnapshot(
-            run_id=run.id,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_estimate=total_cost or None,
-            latency_ms=latency_total,
-            payload={
-                "total_cost_estimate": float(total_cost or 0),
-                "model_calls": len(run.model_calls),
-                "agent_sessions": len(run.agent_sessions),
-                "sandbox_sessions": len(run.sandbox_sessions),
-                "knowledge_atoms": len(run.knowledge_atoms),
-                "invalid_outputs": len(invalid_outputs),
-                "repair_attempts": repair_attempts,
-                "reviews": len(review_sessions),
-                "discussions": len(run.discussions),
-                "discussion_rounds": sum(len(discussion.rounds) for discussion in run.discussions),
-                "arbitrations": len(arbitration_sessions),
-                "artifact_revisions": len(artifact_revisions),
-                "per_agent": per_agent,
-                "decisions_by_role": decisions_by_role,
-                "rollups_by_role": rollups_by_role,
-                "work_session_latency_ms": {
-                    work_session.id: int((work_session.ended_at - work_session.started_at).total_seconds() * 1000)
-                    for work_session in run.work_sessions
-                    if work_session.started_at and work_session.ended_at
-                },
-                **extra_payload,
-            },
-        )
-        self.session.add(snapshot)
-        self.session.flush()
-        self.event_store.append_event(
-            run_id=run.id,
-            source_type="metrics",
-            source_id=snapshot.id,
-            event_type=EventType.METRICS_SNAPSHOT_CREATED,
-            summary="Run metrics snapshot persisted.",
-            payload={
-                "tokens_in": tokens_in,
-                "tokens_out": tokens_out,
-                "cost_estimate": float(total_cost or 0),
-                "latency_ms": latency_total,
-                **extra_payload,
-            },
+    def persist_metrics_snapshot(self, run_id: str) -> MetricsSnapshot:
+        collector = MetricsCollector(self.session, event_store=self.event_store)
+        result = collector.materialize_run_snapshot(
+            run_id,
+            generated_by="graph.persist_metrics_snapshot",
+            emit_events=True,
         )
         self.session.commit()
-        return snapshot
+        return result.snapshot
 
     def create_role_snapshot(self, *, run_id: str, role: RoleSnapshotRole, content: dict[str, Any]) -> RoleSnapshot:
         previous = self.role_snapshot_repository.latest_for_role(run_id, role)
@@ -737,16 +631,7 @@ class BootstrapObservableNodes(BaseRunNodes):
         return {**state, **result}
 
     def persist_metrics(self, state: RunGraphState) -> RunGraphState:
-        self.persist_metrics_snapshot(
-            state["run_id"],
-            extra_payload={
-                "workflow_actions": 0,
-                "triggers": 0,
-                "work_sessions": 0,
-                "decisions": 0,
-                "tool_calls": 0,
-            },
-        )
+        self.persist_metrics_snapshot(state["run_id"])
         return {**state}
 
     def finish_run(self, state: RunGraphState) -> RunGraphState:
@@ -970,6 +855,8 @@ class GoalControlPlaneNodes(BaseRunNodes):
             if final_action is not None:
                 dispatched_ids.append(final_action.id)
                 self.session.commit()
+            run_after_finalization = self._require_run(state["run_id"])
+            finalization_stop_reason = run_after_finalization.stop_reason
             pending_actions = [
                 action_item
                 for action_item in self.run_coordinator.workflow_action_repository.list_by_run(
@@ -977,6 +864,8 @@ class GoalControlPlaneNodes(BaseRunNodes):
                     status=WorkflowActionStatus.PENDING,
                 )
             ]
+        else:
+            finalization_stop_reason = None
         pending_action = pending_actions[0] if pending_actions else None
         has_failed_actions = any(
             action_item.status == WorkflowActionStatus.FAILED
@@ -999,6 +888,8 @@ class GoalControlPlaneNodes(BaseRunNodes):
             reason = "open_work_sessions_present"
         elif has_nonterminal_required_goals:
             reason = "nonterminal_required_goals_present"
+        elif finalization_stop_reason and finalization_stop_reason != "actions_drained":
+            reason = finalization_stop_reason
         else:
             reason = "actions_drained"
         return {
@@ -1095,35 +986,51 @@ class GoalControlPlaneNodes(BaseRunNodes):
 
     def persist_metrics(self, state: RunGraphState) -> RunGraphState:
         run = self._require_run(state["run_id"])
-        snapshot = self.persist_metrics_snapshot(
-            run.id,
-            extra_payload={
-                "workflow_actions": len(run.workflow_actions),
-                "triggers": len(run.triggers),
-                "work_sessions": len(run.work_sessions),
-                "decisions": len(run.decisions),
-                "artifacts": len(run.artifacts),
-                "artifact_versions": sum(len(artifact.versions) for artifact in run.artifacts),
-                "artifact_generations_skipped": sum(
-                    1 for event in run.events if event.event_type == EventType.ARTIFACT_GENERATION_SKIPPED
-                ),
-                "tool_calls": len(run.tool_calls),
-            },
-        )
+        snapshot = self.persist_metrics_snapshot(run.id)
         return {**state, "events_written": [*(state.get("events_written") or []), snapshot.id]}
 
     def finish_or_pause_control_loop(self, state: RunGraphState) -> RunGraphState:
         run = self._require_run(state["run_id"])
-        run.final_summary = state.get("model_output")
-        run.stop_reason = state.get("control_loop_reason")
+        control_loop_reason = state.get("control_loop_reason")
+        finalization_reasons = {
+            "finalized",
+            "completed",
+            "budget_exhausted",
+            "cost_budget_exhausted",
+            "time_budget_exhausted",
+            "technical_blocker",
+            "user_interrupted",
+            "incomplete_required_outputs",
+            "missing_required_metrics",
+            "missing_required_exports",
+            "required_goals_not_validated",
+            "final_review_required",
+            "arbitration_required",
+            "second_brain_candidates_pending",
+        }
+        if not run.final_summary or control_loop_reason not in finalization_reasons:
+            run.final_summary = state.get("model_output")
+        run.stop_reason = control_loop_reason
 
         event_type = (
             EventType.CONTROL_LOOP_PAUSED
-            if state.get("control_loop_reason") in {
+            if control_loop_reason in {
                 "iteration_limit_reached",
                 "failed_actions_present",
                 "open_work_sessions_present",
                 "nonterminal_required_goals_present",
+                "budget_exhausted",
+                "cost_budget_exhausted",
+                "time_budget_exhausted",
+                "technical_blocker",
+                "user_interrupted",
+                "incomplete_required_outputs",
+                "missing_required_metrics",
+                "missing_required_exports",
+                "required_goals_not_validated",
+                "final_review_required",
+                "arbitration_required",
+                "second_brain_candidates_pending",
             }
             else EventType.CONTROL_LOOP_COMPLETED
         )

@@ -1,4 +1,4 @@
-# Local Dev - Charlotte Phase 01
+# Local Dev - Charlotte
 
 ## Prerequis
 
@@ -34,6 +34,7 @@ npm run schema:check
 ```
 
 `npm run db:migrate` applique la migration SQL Prisma versionnee sous `apps/dashboard/prisma/migrations/`.
+`npm run schema:check` execute le check Phase 10 et inclut les contrats de schema des phases precedentes.
 
 ## Lancer les services
 
@@ -49,8 +50,17 @@ npm run dev:dashboard
 npm run test
 ```
 
+## Finalisation Phase 10
+
+```bash
+curl http://127.0.0.1:8000/runs/{run_id}/validation/readiness
+curl -X POST http://127.0.0.1:8000/runs/{run_id}/finalize
+curl http://127.0.0.1:8000/runs/{run_id}/final-report
+curl http://127.0.0.1:8000/runs/{run_id}/exports/artifact-bundle
+```
+
 ## Notes
 
-- PostgreSQL est la verite runtime de Phase 01.
+- PostgreSQL est la verite runtime.
 - Prisma sous `apps/dashboard/prisma/schema.prisma` reste la source canonique du schema.
-- `scripts/check_phase01_schema_alignment.py` echoue si le mirror SQLAlchemy ou la DB migrée divergent.
+- `scripts/check_phase10_schema_alignment.py` echoue si le mirror SQLAlchemy ou la DB migree divergent.

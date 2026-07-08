@@ -157,7 +157,18 @@ enum EventType {
   GITHUB_OPERATION_COMPLETED  @map("github_operation_completed")
   CONTROL_LOOP_COMPLETED      @map("control_loop_completed")
   CONTROL_LOOP_PAUSED         @map("control_loop_paused")
+  METRICS_SNAPSHOT_REQUESTED  @map("metrics_snapshot_requested")
   METRICS_SNAPSHOT_CREATED    @map("metrics_snapshot_created")
+  METRICS_SNAPSHOT_REUSED     @map("metrics_snapshot_reused")
+  METRICS_SNAPSHOT_SUPERSEDED @map("metrics_snapshot_superseded")
+  METRICS_SNAPSHOT_FAILED     @map("metrics_snapshot_failed")
+  RUN_EXPORT_CREATED          @map("run_export_created")
+  RUN_COMPARISON_CREATED      @map("run_comparison_created")
+  RUN_FINALIZATION_REQUESTED  @map("run_finalization_requested")
+  RUN_FINALIZATION_STARTED    @map("run_finalization_started")
+  RUN_FINALIZATION_COMPLETED  @map("run_finalization_completed")
+  RUN_FINALIZATION_FAILED     @map("run_finalization_failed")
+  RUN_FINALIZATION_SKIPPED    @map("run_finalization_skipped")
   RUN_COMPLETED               @map("run_completed")
   RUN_FAILED                  @map("run_failed")
 }
@@ -300,6 +311,7 @@ enum ArtifactType {
   BACKLOG                       @map("backlog")
   RISK_REVIEW                   @map("risk_review")
   FINAL_REPORT_READINESS        @map("final_report_readiness")
+  FINAL_REPORT                  @map("final_report")
 }
 
 enum ArtifactStatus {
@@ -547,6 +559,7 @@ model Event {
   triggerSources Trigger[] @relation("TriggerSourceEvent")
 
   @@index([runId, createdAt])
+  @@index([runId, eventType, createdAt], map: "ix_events_run_type_created_at")
   @@map("events")
 }
 
@@ -595,17 +608,33 @@ model ModelCall {
 }
 
 model MetricsSnapshot {
-  id           String   @id @default(uuid()) @db.Uuid
-  runId        String   @map("run_id") @db.Uuid
-  tokensIn     Int      @default(0) @map("tokens_in")
-  tokensOut    Int      @default(0) @map("tokens_out")
-  costEstimate Decimal? @map("cost_estimate") @db.Decimal(10, 4)
-  latencyMs    Int?     @map("latency_ms")
-  payload      Json
-  createdAt    DateTime @default(now()) @map("created_at")
-  run          Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  id                   String   @id @default(uuid()) @db.Uuid
+  runId                String   @map("run_id") @db.Uuid
+  scopeType            String?  @map("scope_type")
+  scopeId              String?  @map("scope_id")
+  tokensIn             Int      @default(0) @map("tokens_in")
+  tokensOut            Int      @default(0) @map("tokens_out")
+  costEstimate         Decimal? @map("cost_estimate") @db.Decimal(10, 4)
+  latencyMs            Int?     @map("latency_ms")
+  payload              Json
+  metrics              Json?
+  dedupeKey            String?  @map("dedupe_key")
+  sourceHash           String?  @map("source_hash")
+  generatedBy          String?  @map("generated_by")
+  contractVersion      String?  @map("contract_version")
+  supersedesSnapshotId String?  @map("supersedes_snapshot_id") @db.Uuid
+  isCurrent            Boolean? @map("is_current")
+  createdAt            DateTime @default(now()) @map("created_at")
+  run                  Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  supersedesSnapshot   MetricsSnapshot? @relation("MetricsSnapshotSupersession", fields: [supersedesSnapshotId], references: [id], onDelete: SetNull)
+  supersededBy         MetricsSnapshot[] @relation("MetricsSnapshotSupersession")
 
+  @@unique([runId, scopeType, scopeId, sourceHash, contractVersion])
   @@index([runId, createdAt])
+  @@index([runId, scopeType, scopeId])
+  @@index([runId, scopeType, isCurrent])
+  @@index([dedupeKey])
+  @@index([sourceHash])
   @@map("metrics_snapshots")
 }
 
@@ -924,6 +953,7 @@ model WorkflowAction {
 
   @@unique([triggerId, actionType, dedupeKey])
   @@index([runId, status, createdAt])
+  @@index([runId, actionType, status, createdAt], map: "ix_workflow_actions_run_type_status_created_at")
   @@map("workflow_actions")
 }
 
@@ -1050,6 +1080,7 @@ model Artifact {
 
   @@unique([runId, artifactKey])
   @@index([runId, artifactType, status, createdAt])
+  @@index([runId, artifactKey, status], map: "ix_artifacts_run_key_status")
   @@index([runId, goalId])
   @@index([runId, canonicalKey])
   @@index([runId, artifactFamily])

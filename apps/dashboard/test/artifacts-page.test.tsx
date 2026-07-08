@@ -82,5 +82,6 @@ describe("ArtifactsPage", () => {
     expect(screen.getAllByText("01 Project Brief").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Sources").length).toBeGreaterThan(0);
     expect(screen.getByText(/Product Supervisor Rollup/)).toBeInTheDocument();
+    expect(screen.getByText("Final report")).toBeInTheDocument();
   });
 });

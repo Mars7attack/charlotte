@@ -55,6 +55,8 @@ class ArtifactGoalPlanner:
                 )
             )
         for artifact_spec in ARTIFACT_SPECS:
+            if artifact_spec.artifact_key == "07_final_report":
+                continue
             if (
                 artifact_spec.artifact_family == "v1"
                 or artifact_spec.artifact_key == "final_report_readiness"

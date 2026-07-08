@@ -16,6 +16,7 @@ class V1ArtifactSourceRef(BaseModel):
     source_type: Literal[
         "work_session",
         "agent_session",
+        "run",
         "decision",
         "role_snapshot",
         "goal",
@@ -23,6 +24,14 @@ class V1ArtifactSourceRef(BaseModel):
         "discussion",
         "context_pack",
         "workflow_action",
+        "metrics_snapshot",
+        "event",
+        "model_call",
+        "tool_call",
+        "sandbox_session",
+        "repo_task",
+        "knowledge_atom",
+        "second_brain_update",
     ]
     source_id: str = Field(min_length=2, max_length=120)
     output_contract: str | None = Field(default=None, max_length=120)
@@ -299,4 +308,41 @@ class FinalReportReadinessArtifact(V1ArtifactContractBase):
     )
     @classmethod
     def normalize_readiness_lists(cls, value: list[str]) -> list[str]:
+        return _clean_non_empty_strings(value)
+
+
+class FinalReportArtifact(V1ArtifactContractBase):
+    schema_name: Literal["final_report_artifact"] = "final_report_artifact"
+    schema_version: str = "phase10.v1"
+    artifact_type: Literal["final_report"] = "final_report"
+    concept: str = Field(min_length=12, max_length=3200)
+    mvp_and_scope: list[str] = Field(default_factory=list, max_length=24)
+    architecture: list[str] = Field(default_factory=list, max_length=24)
+    marketing: list[str] = Field(default_factory=list, max_length=24)
+    backlog: list[str] = Field(default_factory=list, max_length=32)
+    risks: list[str] = Field(default_factory=list, max_length=32)
+    decisions: list[str] = Field(default_factory=list, max_length=32)
+    metrics: list[str] = Field(default_factory=list, max_length=24)
+    timeline: list[str] = Field(default_factory=list, max_length=24)
+    prototypes_and_github: list[str] = Field(default_factory=list, max_length=16)
+    second_brain_candidates: list[str] = Field(default_factory=list, max_length=24)
+    limitations: list[str] = Field(default_factory=list, max_length=24)
+    final_review: dict[str, str] = Field(default_factory=dict)
+    project_director_validation: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator(
+        "mvp_and_scope",
+        "architecture",
+        "marketing",
+        "backlog",
+        "risks",
+        "decisions",
+        "metrics",
+        "timeline",
+        "prototypes_and_github",
+        "second_brain_candidates",
+        "limitations",
+    )
+    @classmethod
+    def normalize_final_report_lists(cls, value: list[str]) -> list[str]:
         return _clean_non_empty_strings(value)

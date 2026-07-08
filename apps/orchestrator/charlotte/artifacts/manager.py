@@ -349,7 +349,7 @@ class ArtifactManager:
         *,
         artifact: Artifact,
         workflow_action: WorkflowAction,
-        context_pack_id: str,
+        context_pack_id: str | None,
         structured_payload: dict[str, Any],
         markdown: str,
         source_refs: list[dict[str, Any]],
@@ -476,6 +476,7 @@ class ArtifactManager:
             "backlog_artifact",
             "risk_review_artifact",
             "final_report_readiness",
+            "final_report_artifact",
         }
 
     def _causal_payload(

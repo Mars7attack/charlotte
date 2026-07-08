@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 
 import { ArtifactVersionViewer } from "@/components/artifacts/artifact-version-viewer";
 import { StatusPill } from "@/components/status-pill";
+import { runApiUrl } from "@/lib/export-urls";
 import { formatDateTime, formatInteger } from "@/lib/format";
 import { getRunArtifacts, getRunDetail } from "@/lib/queries";
 
@@ -139,6 +140,7 @@ export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
   const { runId } = await params;
   const [run, artifacts] = await Promise.all([getRunDetail(runId), getRunArtifacts(runId)]);
   const v1ArtifactCount = artifacts.filter((artifact) => artifact.artifactFamily === "v1").length;
+  const finalReport = artifacts.find((artifact) => artifact.artifactKey === "07_final_report");
 
   if (!run) {
     notFound();
@@ -165,6 +167,7 @@ export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
               )}{" "}
               version(s)
             </span>
+            <span>Final report: {finalReport?.currentVersionId ? "present" : "missing"}</span>
           </div>
           <div className="flex flex-wrap gap-3">
             <Link
@@ -179,6 +182,12 @@ export default async function ArtifactsPage({ params }: ArtifactsPageProps) {
             >
               Discussions
             </Link>
+            <a
+              href={runApiUrl(runId, "final-report")}
+              className="rounded-full border border-emerald-300/30 px-4 py-2 text-sm font-medium text-emerald-100"
+            >
+              Final report
+            </a>
           </div>
         </div>
       </section>

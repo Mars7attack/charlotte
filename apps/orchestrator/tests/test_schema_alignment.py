@@ -177,3 +177,46 @@ def test_phase08_schema_alignment_enums_include_sandbox_tool_extensions() -> Non
         "prototype_task_completed",
         "github_operation_completed",
     } <= {item.value for item in EventType}
+
+
+def test_phase09_schema_alignment_metrics_snapshot_extensions_are_present() -> None:
+    expected_columns = {
+        "metrics_snapshots": {
+            "scope_type",
+            "scope_id",
+            "metrics",
+            "dedupe_key",
+            "source_hash",
+            "generated_by",
+            "contract_version",
+            "supersedes_snapshot_id",
+            "is_current",
+        },
+    }
+
+    for table_name, required_columns in expected_columns.items():
+        actual_columns = set(Base.metadata.tables[table_name].columns.keys())
+        assert required_columns <= actual_columns
+
+
+def test_phase09_schema_alignment_enums_include_metrics_export_events() -> None:
+    assert {
+        "metrics_snapshot_requested",
+        "metrics_snapshot_created",
+        "metrics_snapshot_reused",
+        "metrics_snapshot_superseded",
+        "metrics_snapshot_failed",
+        "run_export_created",
+        "run_comparison_created",
+    } <= {item.value for item in EventType}
+
+
+def test_phase10_schema_alignment_enums_include_finalization_extensions() -> None:
+    assert {"final_report"} <= {item.value for item in ArtifactType}
+    assert {
+        "run_finalization_requested",
+        "run_finalization_started",
+        "run_finalization_completed",
+        "run_finalization_failed",
+        "run_finalization_skipped",
+    } <= {item.value for item in EventType}

@@ -1,7 +1,11 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { RunDetailPageView } from "@/app/runs/[runId]/run-detail-page-view";
+
+afterEach(() => {
+  cleanup();
+});
 
 describe("RunDetailPageView", () => {
   it("renders control-plane sections and legacy observability blocks", () => {
@@ -84,6 +88,39 @@ describe("RunDetailPageView", () => {
                 params: { error: { message: "boom" } },
                 status: "FAILED",
                 responseText: null,
+                createdAt: new Date(),
+              },
+            ],
+            metricsSnapshots: [
+              {
+                id: "metrics-1",
+                runId: "run-1",
+                scopeType: "run",
+                scopeId: "run-1",
+                tokensIn: 80,
+                tokensOut: 20,
+                costEstimate: "0.0123",
+                latencyMs: 1200,
+                payload: {
+                  totals: {
+                    total_tokens: 100,
+                    cost_estimate: 0.0123,
+                    quality_signal: "watch",
+                  },
+                },
+                metrics: {
+                  totals: {
+                    total_tokens: 100,
+                    cost_estimate: 0.0123,
+                    quality_signal: "watch",
+                  },
+                },
+                dedupeKey: "dedupe-metrics",
+                sourceHash: "source-metrics",
+                generatedBy: "test",
+                contractVersion: "phase09.v1",
+                supersedesSnapshotId: null,
+                isCurrent: true,
                 createdAt: new Date(),
               },
             ],
@@ -449,6 +486,9 @@ describe("RunDetailPageView", () => {
                 createdAt: new Date(),
               },
             ],
+            secondBrainNotes: [],
+            secondBrainLinks: [],
+            stateDigests: [],
           } as never
         }
       />,
@@ -462,6 +502,7 @@ describe("RunDetailPageView", () => {
     expect(screen.getAllByText("Second Brain Local").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Artifacts").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Sandboxes").length).toBeGreaterThan(0);
+    expect(screen.getByText("Validation & Finalization")).toBeInTheDocument();
     expect(screen.getByText("Cost")).toBeInTheDocument();
   });
 });

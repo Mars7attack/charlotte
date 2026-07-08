@@ -10,6 +10,17 @@ views:
   workflow_actions: true
   work_sessions: true
   decisions: true
+  metrics: true
+  metrics_snapshots: true
+  exports: true
+  validation_readiness: true
+  validation_checks: true
+  run_finalization: true
+  final_report: true
+  artifact_bundle: true
+  metrics_csv: true
+  run_json: true
+  run_comparison: true
   role_snapshots: true
   tool_calls: true
   context_packs: true
@@ -18,3 +29,10 @@ views:
   memory_smoke: true
   second_brain: true
   context_compression: true
+  capability_grants: true
+  repo_tasks: true
+  prototype_artifacts: true
+display:
+  dense_tables: true
+  payloads_collapsible: true
+  run_list_comparison_limit: 4

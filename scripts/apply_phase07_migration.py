@@ -117,6 +117,20 @@ def _column_exists(cursor, table_name: str, column_name: str) -> bool:
     return cursor.fetchone() is not None
 
 
+def _enum_value_exists(cursor, enum_name: str, enum_value: str) -> bool:
+    cursor.execute(
+        """
+        SELECT 1
+        FROM pg_type type_item
+        JOIN pg_enum enum_item ON enum_item.enumtypid = type_item.oid
+        WHERE type_item.typname = %s
+          AND enum_item.enumlabel = %s
+        """,
+        (enum_name, enum_value),
+    )
+    return cursor.fetchone() is not None
+
+
 def mark_existing_bootstrap_migrations(cursor, migration_dirs: list[Path], applied: set[str]) -> set[str]:
     checks = {
         "20260701201000_phase01_bootstrap": lambda: _table_exists(cursor, "runs"),
@@ -129,6 +143,8 @@ def mark_existing_bootstrap_migrations(cursor, migration_dirs: list[Path], appli
         "20260702183000_phase06_marketing_v1_artifacts": lambda: _column_exists(cursor, "artifacts", "artifact_family"),
         "20260706110000_phase07_second_brain_context_compression": lambda: _table_exists(cursor, "second_brain_notes"),
         "20260706160000_phase08_local_sandbox_tools_repo_prototypes": lambda: _table_exists(cursor, "repo_tasks"),
+        "20260707100000_phase09_dashboard_metrics_exports_run_comparison": lambda: _column_exists(cursor, "metrics_snapshots", "source_hash"),
+        "20260708100000_phase10_final_report_validation_finalization": lambda: _enum_value_exists(cursor, "ArtifactType", "final_report"),
     }
     updated = set(applied)
     for migration_dir in migration_dirs:

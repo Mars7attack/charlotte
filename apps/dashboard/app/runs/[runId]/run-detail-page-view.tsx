@@ -12,6 +12,7 @@ import {
   Event,
   Goal,
   KnowledgeAtom,
+  MetricsSnapshot,
   ModelCall,
   RepoTask,
   RoleSnapshot,
@@ -19,7 +20,10 @@ import {
   SandboxCommand,
   SandboxArtifact,
   SandboxSession,
+  SecondBrainLink,
+  SecondBrainNote,
   SecondBrainUpdate,
+  StateDigest,
   ToolCall,
   Trigger,
   WorkflowAction,
@@ -31,6 +35,7 @@ import { JsonPanel } from "@/components/json-panel";
 import { MetricCard } from "@/components/metric-card";
 import { StatusPill } from "@/components/status-pill";
 import { TimelineFeed } from "@/components/timeline/timeline-feed";
+import { runApiUrl, runExportUrl } from "@/lib/export-urls";
 import { formatCurrency, formatDateTime, formatInteger } from "@/lib/format";
 
 type SandboxWithCommands = SandboxSession & {
@@ -64,6 +69,7 @@ type RunDetail = Run & {
   events: Event[];
   contextPacks: ContextPack[];
   modelCalls: ModelCall[];
+  metricsSnapshots: MetricsSnapshot[];
   agentSessions: AgentSessionWithRelations[];
   sandboxSessions: SandboxWithCommands[];
   sandboxArtifacts: SandboxArtifact[];
@@ -71,6 +77,9 @@ type RunDetail = Run & {
   repoTasks: RepoTask[];
   knowledgeAtoms: KnowledgeAtom[];
   secondBrainUpdates: SecondBrainUpdate[];
+  secondBrainNotes: SecondBrainNote[];
+  secondBrainLinks: SecondBrainLink[];
+  stateDigests: StateDigest[];
   triggers: Trigger[];
   workflowActions: WorkflowAction[];
   workSessions: WorkSession[];
@@ -100,8 +109,37 @@ function readModelCallCost(call: ModelCall): number {
   return Number(call.costEstimate ?? 0);
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function readCurrentSnapshotMetrics(run: RunDetail): Record<string, unknown> {
+  const current =
+    run.metricsSnapshots.find((snapshot) => snapshot.scopeType === "run" && snapshot.isCurrent) ??
+    run.metricsSnapshots.find((snapshot) => snapshot.scopeType === "run");
+  const value = current?.metrics ?? current?.payload;
+  return asRecord(value);
+}
+
+function readCurrentSnapshotTotals(run: RunDetail): Record<string, unknown> {
+  return asRecord(readCurrentSnapshotMetrics(run).totals);
+}
+
+const CORE_FINALIZATION_ARTIFACT_KEYS = [
+  "01_project_brief",
+  "02_prd",
+  "03_tech_spec",
+  "04_marketing_plan",
+  "05_backlog",
+  "06_risk_review",
+];
+
 export function RunDetailPageView({ run }: RunDetailPageViewProps) {
   const globalGoal = run.goals.find((goal) => goal.parentGoalId === null) ?? run.goals[0];
+  const snapshotMetrics = readCurrentSnapshotMetrics(run);
+  const snapshotTotals = readCurrentSnapshotTotals(run);
   const totalInputTokens = run.modelCalls.reduce(
     (total, call) => total + (call.inputTokens ?? 0),
     0,
@@ -111,6 +149,7 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
     0,
   );
   const totalCostEstimate = run.modelCalls.reduce((total, call) => total + readModelCallCost(call), 0);
+  const qualitySignal = typeof snapshotTotals.quality_signal === "string" ? snapshotTotals.quality_signal : "unknown";
   const latestSandbox = run.sandboxSessions.at(-1);
   const sandboxCommandCount = run.sandboxSessions.reduce((total, sandbox) => total + sandbox.commands.length, 0);
   const sandboxArtifactCount = run.sandboxSessions.reduce((total, sandbox) => total + sandbox.artifacts.length, 0);
@@ -134,6 +173,41 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
   );
   const marketingSessionsCount = run.workSessions.filter((workSession) => workSession.domain === "marketing").length;
   const v1ArtifactCount = run.artifacts.filter((artifact) => artifact.artifactFamily === "v1").length;
+  const requiredGoals = run.goals.filter((goal) => goal.priority === "REQUIRED");
+  const requiredGoalsValidated = requiredGoals.filter((goal) => goal.status === "VALIDATED").length;
+  const coreArtifacts = run.artifacts.filter((artifact) =>
+    CORE_FINALIZATION_ARTIFACT_KEYS.includes(artifact.artifactKey),
+  );
+  const missingCoreArtifactKeys = CORE_FINALIZATION_ARTIFACT_KEYS.filter(
+    (artifactKey) =>
+      !run.artifacts.some((artifact) => artifact.artifactKey === artifactKey && Boolean(artifact.currentVersionId)),
+  );
+  const finalReport = run.artifacts.find((artifact) => artifact.artifactKey === "07_final_report");
+  const finalizationActions = run.workflowActions.filter((action) => action.actionType === "RUN_FINALIZATION");
+  const latestFinalizationAction = finalizationActions.at(-1);
+  const latestFinalizationOutput = asRecord(latestFinalizationAction?.outputPayload);
+  const finalizationMetrics = asRecord(snapshotMetrics.finalization_metrics);
+  const readinessStatus =
+    String(latestFinalizationOutput.readiness_status ?? "") ||
+    (run.status === "COMPLETED" && run.stopReason === "finalized"
+      ? "finalized"
+      : missingCoreArtifactKeys.length > 0 || requiredGoalsValidated < requiredGoals.length
+        ? "not_ready"
+        : finalReport?.currentVersionId
+          ? "finalized"
+          : "ready");
+  const finalizationStatus =
+    String(latestFinalizationOutput.status ?? finalizationMetrics.latest_status ?? "") ||
+    (run.status === "COMPLETED" && run.stopReason === "finalized" ? "finalized" : "not_started");
+  const pendingSecondBrainCandidates = run.knowledgeAtoms.filter((atom) => atom.status === "CANDIDATE").length;
+  const finalizationBlockers = [
+    ...(requiredGoalsValidated < requiredGoals.length ? ["required_goals_not_validated"] : []),
+    ...missingCoreArtifactKeys.map((artifactKey) => `missing_${artifactKey}`),
+    ...(run.metricsSnapshots.some((snapshot) => snapshot.scopeType === "run" && snapshot.isCurrent)
+      ? []
+      : ["current_metrics_snapshot_missing"]),
+    ...(pendingSecondBrainCandidates > 0 ? ["second_brain_candidates_pending"] : []),
+  ];
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-8 px-6 py-10 lg:px-10">
@@ -222,6 +296,38 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               >
                 Sandboxes
               </Link>
+              <Link
+                href={`/runs/${run.id}/metrics`}
+                className="rounded-full border border-fuchsia-300/30 px-4 py-2 text-sm font-medium text-fuchsia-100"
+              >
+                Metrics
+              </Link>
+            </div>
+            <div className="flex flex-wrap gap-3 text-sm text-slate-300">
+              <a href={runExportUrl(run.id, "metrics-report")} className="text-sky-200 hover:text-sky-100">
+                metrics_report.json
+              </a>
+              <a href={runExportUrl(run.id, "timeline")} className="text-sky-200 hover:text-sky-100">
+                timeline_export.json
+              </a>
+              <a href={runExportUrl(run.id, "decision-log")} className="text-sky-200 hover:text-sky-100">
+                decision_log.json
+              </a>
+              <a href={runExportUrl(run.id, "second-brain-candidates")} className="text-sky-200 hover:text-sky-100">
+                second_brain_candidates.json
+              </a>
+              <a href={runExportUrl(run.id, "artifact-bundle-manifest")} className="text-sky-200 hover:text-sky-100">
+                artifact_bundle_manifest.json
+              </a>
+              <a href={runExportUrl(run.id, "artifact-bundle")} className="text-sky-200 hover:text-sky-100">
+                artifact_bundle.json
+              </a>
+              <a href={runExportUrl(run.id, "metrics-csv")} className="text-sky-200 hover:text-sky-100">
+                metrics.csv
+              </a>
+              <a href={runExportUrl(run.id, "run-json")} className="text-sky-200 hover:text-sky-100">
+                run.json
+              </a>
             </div>
           </div>
 
@@ -276,9 +382,14 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               hint="successful model calls only"
             />
             <MetricCard
+              label="Quality"
+              value={qualitySignal}
+              hint={`${formatInteger(run.metricsSnapshots.filter((snapshot) => snapshot.isCurrent).length)} current snapshot(s)`}
+            />
+            <MetricCard
               label="Second Brain"
               value={latestUpdate?.status ?? "n/a"}
-              hint={`${formatInteger(run.knowledgeAtoms.length)} atom(s)`}
+              hint={`${formatInteger(run.knowledgeAtoms.length)} atom(s) · ${formatInteger(run.secondBrainNotes.length)} note(s)`}
             />
             <MetricCard
               label="Compression"
@@ -300,6 +411,16 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
               value={formatInteger(run.repoTasks.length)}
               hint="Phase 08"
             />
+            <MetricCard
+              label="Finalization"
+              value={finalizationStatus}
+              hint={`${formatInteger(finalizationActions.length)} action(s)`}
+            />
+            <MetricCard
+              label="Final Report"
+              value={finalReport?.currentVersionId ? "present" : "missing"}
+              hint={finalReport?.currentVersion?.contentHash ?? "07_final_report.md"}
+            />
           </div>
         </div>
 
@@ -313,6 +434,58 @@ export function RunDetailPageView({ run }: RunDetailPageViewProps) {
             </p>
           </div>
         ) : null}
+      </section>
+
+      <section className="rounded-[30px] border border-white/10 bg-[#0d1522]/90 p-6 shadow-[0_30px_90px_-42px_rgba(2,8,20,0.95)]">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200">
+              Phase 10
+            </p>
+            <h2 className="mt-2 text-xl font-semibold text-white">Validation & Finalization</h2>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <StatusPill label={readinessStatus} />
+              <StatusPill label={finalizationStatus} />
+              <span className="text-sm text-slate-300">
+                {formatInteger(requiredGoalsValidated)}/{formatInteger(requiredGoals.length)} required goals validated
+              </span>
+              <span className="text-sm text-slate-300">
+                {formatInteger(coreArtifacts.length)}/{formatInteger(CORE_FINALIZATION_ARTIFACT_KEYS.length)} core artifacts present
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <a href={runApiUrl(run.id, "validation/readiness")} className="rounded-md border border-sky-300/30 px-3 py-2 text-sky-100">
+              readiness.json
+            </a>
+            <a href={runApiUrl(run.id, "validation/checks")} className="rounded-md border border-cyan-300/30 px-3 py-2 text-cyan-100">
+              checks.json
+            </a>
+            <a href={runApiUrl(run.id, "final-report")} className="rounded-md border border-emerald-300/30 px-3 py-2 text-emerald-100">
+              final_report
+            </a>
+            <a href={runExportUrl(run.id, "artifact-bundle")} className="rounded-md border border-amber-300/30 px-3 py-2 text-amber-100">
+              artifact_bundle.json
+            </a>
+          </div>
+        </div>
+        <div className="mt-5 grid gap-4 lg:grid-cols-3">
+          <MetricCard label="Readiness" value={readinessStatus} hint={run.stopReason ?? "stop reason pending"} />
+          <MetricCard label="Blockers" value={formatInteger(finalizationBlockers.length)} hint={finalizationBlockers.slice(0, 2).join(", ") || "none"} />
+          <MetricCard label="Exports" value="available" hint="manifest, bundle, csv, run json" />
+        </div>
+        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+          <JsonPanel title="Latest finalization output" value={latestFinalizationOutput} />
+          <JsonPanel
+            title="Finalization blockers"
+            value={{
+              missing_core_artifacts: missingCoreArtifactKeys,
+              required_goals_total: requiredGoals.length,
+              required_goals_validated: requiredGoalsValidated,
+              pending_second_brain_candidates: pendingSecondBrainCandidates,
+            }}
+          />
+        </div>
       </section>
 
       <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">

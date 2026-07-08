@@ -1,0 +1,36 @@
+{
+  "$id": "https://charlotte.local/schemas/timeline_export.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Timeline Export",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "event_count", "events"],
+  "properties": {
+    "schema_name": { "const": "timeline_export" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "include_audit_events": { "type": "boolean" },
+    "event_count": { "type": "integer", "minimum": 0 },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event_id", "event_type", "summary", "source_type", "timestamp"],
+        "properties": {
+          "event_id": { "type": "string" },
+          "event_type": { "type": "string" },
+          "summary": { "type": "string" },
+          "source_type": { "type": "string" },
+          "source_id": { "type": ["string", "null"] },
+          "linked_ids": { "type": "object" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "payload_summary": { "type": "object" },
+          "payload": {}
+        },
+        "additionalProperties": false
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

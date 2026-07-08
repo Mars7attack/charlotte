@@ -1,0 +1,19 @@
+{
+  "$id": "https://charlotte.local/schemas/artifact_bundle.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charlotte Artifact Bundle Export",
+  "type": "object",
+  "required": ["schema_name", "schema_version", "run_id", "generated_at", "manifest", "artifacts", "exports", "checksums"],
+  "properties": {
+    "schema_name": { "const": "artifact_bundle" },
+    "schema_version": { "type": "string" },
+    "run_id": { "type": "string" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "manifest": { "type": "object" },
+    "artifacts": { "type": "array", "items": { "type": "object" } },
+    "exports": { "type": "object" },
+    "checksums": { "type": "object", "additionalProperties": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

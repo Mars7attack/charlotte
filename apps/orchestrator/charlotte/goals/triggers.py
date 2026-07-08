@@ -26,6 +26,7 @@ from charlotte.persistence.models import (
     WorkSessionStatus,
 )
 from charlotte.persistence.repositories import DecisionRepository, GoalRepository, TriggerRepository
+from charlotte.validation.manager import ValidationManager
 
 
 @dataclass(slots=True)
@@ -174,14 +175,20 @@ class TriggerEngine:
         if any(goal.status != GoalStatus.VALIDATED for goal in required_goals):
             return []
 
+        readiness = ValidationManager(self.session).evaluate_run(run_id)
         trigger = self._create_trigger_if_missing(
             run_id=run_id,
             trigger_type=TriggerType.ALL_REQUIRED_GOALS_VALIDATED,
             source_type="run",
             source_id=run_id,
-            dedupe_key=f"run:{run_id}:all_required_goals_validated:v1",
+            dedupe_key=f"run:{run_id}:all_required_goals_validated:{readiness.source_hash}:phase10.v1",
             reason="All required goals are validated.",
-            payload={"goal_ids": [goal.id for goal in required_goals]},
+            payload={
+                "goal_ids": [goal.id for goal in required_goals],
+                "readiness_status": readiness.readiness_status,
+                "readiness_source_hash": readiness.source_hash,
+                "can_finalize": readiness.can_finalize,
+            },
         )
         return [trigger] if trigger is not None else []
 
