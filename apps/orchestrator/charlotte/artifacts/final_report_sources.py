@@ -38,7 +38,11 @@ def _bounded_text(value: Any, *, max_length: int = 900) -> str:
     text = str(value or "").strip()
     if len(text) <= max_length:
         return text
-    return text[:max_length].rstrip() + f"...[truncated {len(text) - max_length} chars]"
+    omitted = len(text) - max_length
+    suffix = f"...[truncated {omitted} chars]"
+    if len(suffix) >= max_length:
+        return text[:max_length]
+    return text[: max_length - len(suffix)].rstrip() + suffix
 
 
 def _source_ref(source_type: str, source_id: str, *, label: str, payload: Any, output_contract: str | None = None) -> dict[str, Any]:

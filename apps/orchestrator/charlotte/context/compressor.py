@@ -30,6 +30,13 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
+def _bounded_text(value: Any, *, max_length: int) -> str:
+    text = str(value or "").strip()
+    if len(text) <= max_length:
+        return text
+    return text[: max_length - 16].rstrip() + f"...[{len(text) - max_length + 16} more]"
+
+
 class ContextCompressor:
     def __init__(
         self,
@@ -261,7 +268,10 @@ class ContextCompressor:
             artifact_version_id=version.id,
             artifact_key=artifact.artifact_key if artifact else "artifact",
             status=artifact.status.value if artifact else "reviewed",
-            readiness=str((version.readiness_payload or {}).get("summary") or version.summary),
+            readiness=_bounded_text(
+                (version.readiness_payload or {}).get("summary") or version.summary,
+                max_length=240,
+            ),
             gaps=[str(item) for item in (version.gap_payload or {}).get("gaps", [])],
             decisions_referenced=[str(item.get("decision_id")) for item in version.source_refs if isinstance(item, dict) and item.get("source_type") == "decision"],
             source_refs=[],

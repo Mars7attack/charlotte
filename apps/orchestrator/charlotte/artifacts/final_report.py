@@ -168,7 +168,14 @@ class FinalReportService:
             summary="Final report generation started.",
             payload={**causal_payload, "dedupe_key": dedupe_key},
         )
-        payload = self._build_payload(run=run, readiness=readiness, bundle=bundle, source_hash=source_hash)
+        payload = self._build_payload(
+            run=run,
+            readiness=readiness,
+            bundle=bundle,
+            source_hash=source_hash,
+            workflow_action_id=workflow_action.id,
+            context_pack_id=context_pack.id,
+        )
         validation = self.validator.validate(
             contract_name=spec.contract_name,
             raw_output=json.dumps(payload, ensure_ascii=True),
@@ -260,7 +267,16 @@ class FinalReportService:
             payload=validation.payload,
         )
 
-    def _build_payload(self, *, run: Run, readiness: ValidationReadiness, bundle: FinalReportSourceBundle, source_hash: str) -> dict[str, Any]:
+    def _build_payload(
+        self,
+        *,
+        run: Run,
+        readiness: ValidationReadiness,
+        bundle: FinalReportSourceBundle,
+        source_hash: str,
+        workflow_action_id: str,
+        context_pack_id: str,
+    ) -> dict[str, Any]:
         source = bundle.payload
         artifact_payloads = {
             str(item.get("artifact_key")): item.get("structured_payload") or {}
@@ -315,8 +331,8 @@ class FinalReportService:
             "known_gaps": sorted(set(limitations))[:16],
             "readiness_status": "ready_for_finalization",
             "readiness_blockers": [],
-            "generated_from_workflow_action_id": None,
-            "generated_from_context_pack_id": None,
+            "generated_from_workflow_action_id": workflow_action_id,
+            "generated_from_context_pack_id": context_pack_id,
             "generated_at": now_utc().isoformat(),
             "concept": self._first_text(
                 prd.get("problem_statement"),

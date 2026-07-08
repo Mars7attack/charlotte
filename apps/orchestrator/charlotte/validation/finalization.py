@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from charlotte.artifacts.final_report import FinalReportService
 from charlotte.metrics.collector import MetricsCollector
 from charlotte.persistence.event_store import EventStore
-from charlotte.persistence.models import EventType, Run, RunStatus, WorkflowAction
+from charlotte.persistence.models import EventType, Run, RunStatus, Trigger, TriggerStatus, WorkflowAction
 from charlotte.validation.contracts import RunFinalizationResult
 from charlotte.validation.manager import ValidationManager
 from charlotte.validation.stop_conditions import finalization_status_for_stop_reason, stop_reason_for_readiness
@@ -120,6 +120,7 @@ class RunFinalizationService:
             run.status = RunStatus.RUNNING
             run.stop_reason = "technical_blocker"
             run.final_summary = f"Run finalization failed during final report or export generation: {exc}"
+            self._release_retry_dedupe(workflow_action)
             result = RunFinalizationResult(
                 run_id=run.id,
                 workflow_action_id=workflow_action.id,
@@ -179,6 +180,14 @@ class RunFinalizationService:
         if not reasons:
             reasons = [f"readiness_status={readiness.readiness_status}"]
         return "Run finalization blocked: " + "; ".join(reasons[:8])
+
+    def _release_retry_dedupe(self, workflow_action: WorkflowAction) -> None:
+        workflow_action.dedupe_key = f"{workflow_action.dedupe_key}:failed:{int(now_utc().timestamp())}"
+        if workflow_action.trigger_id:
+            trigger = self.session.get(Trigger, workflow_action.trigger_id)
+            if trigger is not None:
+                trigger.status = TriggerStatus.OPEN
+                trigger.resolved_at = None
 
     def _export_refs(self, run_id: str) -> dict[str, str]:
         return {

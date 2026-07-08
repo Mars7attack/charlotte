@@ -490,7 +490,12 @@ def finalize_run(run_id: str, session: Session = Depends(get_db_session)) -> dic
             goal_engine=GoalEngine(session=session, settings=settings, event_store=event_store),
             settings=settings,
         )
-        action = dispatcher.dispatch_action(action.id)
+        try:
+            action = dispatcher.dispatch_action(action.id)
+        except Exception:
+            if session.is_active:
+                session.commit()
+            raise
     session.commit()
     return {
         "workflow_action": model_to_dict(action),

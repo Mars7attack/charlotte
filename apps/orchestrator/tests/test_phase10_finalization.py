@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from fastapi.testclient import TestClient
 
 from charlotte.agents.project_director import ensure_project_director_agent
 from charlotte.artifacts.final_report_sources import FinalReportSourceResolver
 from charlotte.config.settings import get_settings
+from charlotte.control_plane.dispatcher import ActionDispatcher
 from charlotte.control_plane.coordinator import RunCoordinator
 from charlotte.goals.engine import GoalEngine
 from charlotte.goals.triggers import TriggerEngine
 from charlotte.metrics.collector import MetricsCollector
 from charlotte.metrics.exports import RunExportService
+from charlotte.main import app
 from charlotte.persistence.event_store import EventStore
 from charlotte.persistence.models import (
     Agent,
@@ -25,6 +28,7 @@ from charlotte.persistence.models import (
     GoalStatus,
     Run,
     RunStatus,
+    TriggerStatus,
     ValidationStatus,
     WorkflowAction,
     WorkflowActionStatus,
@@ -168,7 +172,9 @@ def test_phase10_validation_finalization_creates_final_report_and_exports(client
     assert readiness.missing_artifacts == []
     assert readiness.missing_exports == []
     resolver = FinalReportSourceResolver(db_session)
-    assert resolver.resolve(run.id).source_hash == resolver.resolve(run.id).source_hash
+    bundle = resolver.resolve(run.id)
+    assert bundle.source_hash == resolver.resolve(run.id).source_hash
+    assert all(len(str(source_ref.get("summary") or "")) <= 600 for source_ref in bundle.source_refs)
 
     readiness_response = client.get(f"/runs/{run.id}/validation/readiness")
     assert readiness_response.status_code == 200
@@ -202,6 +208,8 @@ def test_phase10_validation_finalization_creates_final_report_and_exports(client
     assert final_report is not None
     assert final_report.current_version_id is not None
     assert final_report.current_version.structured_payload["schema_name"] == "final_report_artifact"
+    assert final_report.current_version.structured_payload["generated_from_workflow_action_id"] == action.id
+    assert final_report.current_version.structured_payload["generated_from_context_pack_id"]
     assert "source-bound" in final_report.current_version.content
 
     event_types = {
@@ -293,3 +301,106 @@ def test_phase10_finalization_trigger_rekeys_when_readiness_changes(db_session) 
     assert len(second) == 1
     assert second[0].dedupe_key != first_dedupe_key
     assert second[0].payload["can_finalize"] is True
+
+
+def test_manual_finalize_failure_persists_action_and_event(db_session, monkeypatch) -> None:
+    run = _create_finalizable_run(db_session)
+
+    def fail_generate(*_, **__):
+        raise RuntimeError("synthetic final report failure")
+
+    monkeypatch.setattr("charlotte.artifacts.final_report.FinalReportService.generate", fail_generate)
+    failing_client = TestClient(app, raise_server_exceptions=False)
+
+    response = failing_client.post(f"/runs/{run.id}/finalize")
+    assert response.status_code == 500
+
+    action = db_session.scalar(
+        select(WorkflowAction)
+        .where(WorkflowAction.run_id == run.id, WorkflowAction.action_type == WorkflowActionType.RUN_FINALIZATION)
+        .order_by(WorkflowAction.created_at.desc())
+    )
+    assert action is not None
+    db_session.refresh(run)
+    db_session.refresh(action)
+
+    assert run.status == RunStatus.RUNNING
+    assert run.stop_reason == "technical_blocker"
+    assert action.status == WorkflowActionStatus.FAILED
+    assert "synthetic final report failure" in (action.output_payload or {}).get("error", "")
+
+    retry_response = failing_client.post(f"/runs/{run.id}/finalize")
+    assert retry_response.status_code == 500
+    actions = db_session.scalars(
+        select(WorkflowAction)
+        .where(WorkflowAction.run_id == run.id, WorkflowAction.action_type == WorkflowActionType.RUN_FINALIZATION)
+        .order_by(WorkflowAction.created_at.asc())
+    ).all()
+    assert len(actions) == 2
+
+    event_types = {
+        event.event_type
+        for event in db_session.scalars(select(Event).where(Event.run_id == run.id)).all()
+    }
+    assert EventType.RUN_FINALIZATION_FAILED in event_types
+
+
+def test_failed_finalization_reopens_trigger_and_allows_new_action(db_session, monkeypatch) -> None:
+    run = _create_finalizable_run(db_session)
+    settings = get_settings()
+    event_store = EventStore(db_session)
+    trigger_engine = TriggerEngine(session=db_session, settings=settings, event_store=event_store)
+    coordinator = RunCoordinator(
+        session=db_session,
+        settings=settings,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=db_session, settings=settings, event_store=event_store),
+    )
+    dispatcher = ActionDispatcher(
+        session=db_session,
+        event_store=event_store,
+        goal_engine=GoalEngine(session=db_session, settings=settings, event_store=event_store),
+        settings=settings,
+    )
+
+    created_triggers = [
+        trigger
+        for trigger in trigger_engine.derive_for_run(run.id).created
+        if trigger.trigger_type.value == "all_required_goals_validated"
+    ]
+    assert len(created_triggers) == 1
+    trigger = created_triggers[0]
+    created_actions = [
+        action
+        for action in coordinator.coordinate_run(run.id).created_actions
+        if action.action_type == WorkflowActionType.RUN_FINALIZATION
+    ]
+    assert len(created_actions) == 1
+    action = created_actions[0]
+
+    def fail_generate(*_, **__):
+        raise RuntimeError("synthetic final report failure")
+
+    monkeypatch.setattr("charlotte.artifacts.final_report.FinalReportService.generate", fail_generate)
+
+    try:
+        dispatcher.dispatch_action(action.id)
+    except RuntimeError as exc:
+        assert "synthetic final report failure" in str(exc)
+    else:
+        raise AssertionError("Expected synthetic final report failure.")
+    db_session.commit()
+
+    db_session.refresh(trigger)
+    db_session.refresh(action)
+    assert trigger.status == TriggerStatus.OPEN
+    assert action.status == WorkflowActionStatus.FAILED
+
+    retried_actions = [
+        retried
+        for retried in coordinator.coordinate_run(run.id).created_actions
+        if retried.action_type == WorkflowActionType.RUN_FINALIZATION
+    ]
+    db_session.commit()
+    assert len(retried_actions) == 1
+    assert retried_actions[0].id != action.id
